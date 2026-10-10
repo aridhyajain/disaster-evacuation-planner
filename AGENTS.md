@@ -60,6 +60,9 @@ Each phase ends with a `HANDOFF.md` section: what works, how to run it, interfac
 AI tools must not run git commands (add, commit, push, branch, checkout, merge) unless the developer
 explicitly asks. The developer handles git.
 
+### j) Design decisions log
+Any design decision that affects later phases must be logged in `docs/design_decisions.md`.
+
 ## Frozen interfaces
 
 Details live in the per-file `.txt` docs; do not duplicate them here.
@@ -71,13 +74,22 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
   directions.
 - Map files must satisfy edge `length >= Euclidean distance` between the endpoints, which keeps the A*
   heuristic admissible and consistent. See the validation list in `env/graph.txt`.
+- Edge capacity is the maximum number of agents on the road at the same time, and it is a hard limit.
+- Hazard model (`HazardModel`, `HazardParams`): see `env/hazard.txt`. The hazard level lives only in the
+  `RoadGraph`.
+- `Environment` (true state, clock, `step()`, traversal time, enter/leave rules, `copy()`): see
+  `env/environment.txt`. Its random Generator is for hazard dynamics only; agents, planners and the
+  simulation engine must never draw from it.
 
 ## Current status
 
 - Phase 1 (Aridhya: environment, search, simulation core): **in progress.**
-  - Done: `env/graph` (road graph and JSON map loader) and the grid map generator.
-  - Remaining: hazard model, search (A*, space-time A*), agents, simulation engine.
-- Phase 2 (Ratul: coordination and replanning): not started.
+  - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model and the
+    `Environment` (hazard spread, movement and congestion rules).
+  - Remaining: cost function and risk-provider hook, BFS/UCS/A*, Agent base class and evacuee agent,
+    simulation engine, metrics, visualisation.
+- Phase 2 (Ratul: coordination and replanning): not started. Space-time A* belongs here, not to Phase 1,
+  and so do the static-route and independent-A* baselines.
 - Phase 3 (Tarun: Bayesian uncertainty, communication, final evaluation): not started.
 
 ## Architecture summary (methodology section 9)

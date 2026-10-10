@@ -1,0 +1,229 @@
+FILE:   env/hazard.py
+PHASE:  1 (step 2 - hazard spread, movement rules and the Environment)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The hazard spread model of methodology section 1: "At each step, hazards spread
+to adjacent edges with a defined transition probability".
+
+- HazardType names the kind of disaster (FIRE, FLOOD, EARTHQUAKE).
+- HazardParams holds the four numbers that define the dynamics, with tuned
+  presets per HazardType.
+- HazardModel applies the dynamics to a RoadGraph one timestep at a time.
+
+SINGLE SOURCE OF TRUTH: the hazard level of a road lives ONLY in the RoadGraph
+(graph.hazard(u, v), a float in [0, 1]). HazardModel holds no per-graph state,
+only its immutable HazardParams. Every method takes the graph it acts on, so
+one model can drive any number of graphs, and copying a graph copies the whole
+hazard state.
+
+Hazard level and what it means:
+  0.0                 hazard-free
+  (0, block_threshold) hazardous but still passable (it spreads and grows)
+  >= block_threshold  BLOCKED: no agent may enter the road
+  1.0                 maximum; growth stops here
+Two roads are ADJACENT when they share a node.
+
+The rules of one timestep (HazardModel.step), all computed from a SNAPSHOT of
+the hazard levels taken at the start of the step (synchronous update):
+  1. Growth.   Every road whose hazard is in (0, 1) rises by growth_rate,
+               clipped to 1.0.
+  2. Ignition. Every road with hazard == 0 that is adjacent to k >= 1 roads
+               with hazard > 0 ignites with probability
+                   1 - (1 - spread_prob) ** k
+               (each hazardous neighbour gets one independent chance), and its
+               hazard becomes ignition_level.
+  - A road that ignites in this step does not also grow in this step.
+  - A road that ignites in this step cannot spread in this step, so the hazard
+    advances by AT MOST ONE RING of roads per timestep.
+  - Hazard never decreases, except through clear().
+  - Roads that already have a nonzero hazard in the map file count as
+    hazardous: they grow and spread like any other.
+
+Randomness: step() collects the candidate roads (hazard 0, k >= 1) in sorted
+edge_key order and makes ONE vectorised rng.random(n) draw for them; candidate
+i ignites iff draw[i] < its probability. The result therefore depends only on
+the hazard levels, the seed and the map, not on the order in which roads were
+added to the graph. The Generator is always passed in explicitly (rule c). In
+a simulation it must be the Environment's own Generator (env/environment.txt).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, InvalidValueError);
+            numpy (third party); math, enum, dataclasses, numbers,
+            collections.abc, typing (stdlib).
+USED BY:    env/environment.py, tests/test_hazard.py,
+            tests/test_environment.py.
+            Planned: responder agent (clear), risk provider, visualisation.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constant:  HAZARD_DECIMALS = 9
+  After growth a hazard level is rounded to 9 decimals, so that repeated
+  floating-point additions (0.7 + 0.1 = 0.7999999999999999) reach
+  block_threshold on the intended timestep.
+
+--- class HazardType(Enum) -----------------------------------------------------
+FIRE = "fire", FLOOD = "flood", EARTHQUAKE = "earthquake".
+
+--- class HazardParams   (frozen dataclass) ------------------------------------
+HazardParams(spread_prob: float, ignition_level: float, growth_rate: float,
+             block_threshold: float)
+  fields:  spread_prob     - [0, 1]. Probability that ONE hazardous adjacent
+                             road ignites a hazard-free road in one timestep.
+                             0 = never spreads, 1 = always spreads.
+           ignition_level  - (0, 1]. Hazard level a road gets when it ignites.
+           growth_rate     - [0, 1]. Amount added to a hazardous road's level
+                             every timestep. 0 = levels never rise.
+           block_threshold - (0, 1]. A road is blocked when
+                             hazard >= block_threshold.
+  raises:  InvalidValueError (from env.graph) in __post_init__ if a value is
+           outside its range, not a finite number, or a bool. ints 0 and 1 are
+           accepted where the range allows them.
+  Immutable (assigning a field raises dataclasses.FrozenInstanceError),
+  hashable, compared by value.
+
+HazardParams.for_type(hazard_type: HazardType) -> HazardParams   (classmethod)
+  The tuned preset for a hazard type.
+  raises:  InvalidValueError if hazard_type is not a HazardType member.
+
+  type        spread_prob  ignition_level  growth_rate  block_threshold
+  FIRE           0.10          0.3            0.10          0.7
+  FLOOD          0.05          0.1            0.05          0.6
+  EARTHQUAKE     0.0           1.0            0.0           0.7
+
+  FIRE        Fast spread and fast growth. A road is passable for 3 more
+              timesteps after it ignites and blocked from the 4th
+              (0.3 -> 0.4 -> 0.5 -> 0.6 -> 0.7); it reaches 1.0 after 7.
+  FLOOD       Half the spread probability, starts shallow and rises slowly:
+              blocked 10 timesteps after it starts (0.1 + 10 * 0.05 = 0.6),
+              1.0 after 18. The lower threshold models that moderate water
+              depth already closes a road.
+  EARTHQUAKE  No spread. ignition_level 1.0 means a road is blocked the moment
+              it is hit (ignite / ignite_random). growth_rate 0 keeps
+              partially damaged roads (a hazard written in the map file) at
+              their level. Aftershocks = further ignite_random calls.
+
+  How the fire and flood numbers were chosen (2026-10-10): one random road
+  ignited, 30 steps, mean fraction of roads with hazard > 0 over seeds 0-19:
+                      t=10   t=20   t=30
+    FIRE   tiny       0.62   0.91   1.00     (10 roads)
+           campus     0.24   0.65   0.91     (49 roads)
+           city_grid  0.09   0.30   0.59     (180 roads)
+    FLOOD  tiny       0.37   0.63   0.82
+           campus     0.11   0.27   0.45
+           city_grid  0.04   0.10   0.21
+  With the default speed a typical road takes 1 timestep, so crossing
+  city_grid takes roughly 10-20 timesteps: the fire is a real threat during an
+  evacuation but does not swallow the map first. For comparison, spread_prob
+  0.15 covered 91% of campus by t=20, and 0.06 left some runs almost static
+  (2-4% of the roads after 30 steps). The spread is strongly seed dependent:
+  with the FIRE preset, city_grid at t=30 ranged from 28% to 97% and campus
+  from 14% to 100%.
+
+--- class HazardModel ----------------------------------------------------------
+HazardModel(params: HazardParams)
+  raises:  InvalidValueError if params is not a HazardParams.
+  Holds only params. No method keeps anything about a graph between calls.
+
+Methods that take an edge (u, v) accept the nodes in either order and raise
+UnknownNodeError / UnknownEdgeError (from env.graph) if the road does not exist.
+
+params -> HazardParams   (read-only property)
+
+step(graph: RoadGraph, rng: numpy.random.Generator) -> list[EdgeKey]
+  One synchronous timestep of growth and ignition (rules under PURPOSE).
+  inputs:  graph - the graph whose hazard levels are advanced
+           rng   - seeded Generator; exactly one rng.random(n) call is made,
+                   n = number of candidate roads (n may be 0)
+  output:  keys of the roads ignited in this step, in sorted order ([] if none)
+  raises:  InvalidValueError if rng is not a numpy.random.Generator.
+  side effects: changes hazard levels in graph; advances rng.
+
+ignite(graph: RoadGraph, edges: Iterable[tuple[NodeId, NodeId]],
+       level: float | None = None) -> None
+  Sets the hazard of each listed road to max(current, level).
+  inputs:  edges - roads as (u, v) pairs, either node order; may be empty
+           level - (0, 1]; None means params.ignition_level
+  raises:  InvalidValueError (bad level); UnknownNodeError / UnknownEdgeError.
+           All roads are checked first, so on error nothing is changed.
+  side effects: raises hazard levels in graph (never lowers one). No rng.
+
+ignite_random(graph: RoadGraph, n: int, rng: numpy.random.Generator)
+        -> list[EdgeKey]
+  Ignites n distinct roads chosen uniformly from the SORTED list of roads whose
+  hazard is exactly 0, setting them to params.ignition_level.
+  inputs:  n - int >= 0 and <= number of hazard-free roads
+  output:  keys of the ignited roads, sorted. [] for n == 0 (rng not used).
+  raises:  InvalidValueError if n is not an int >= 0, if fewer than n
+           hazard-free roads are available, or if rng is not a Generator.
+           Nothing is changed on error.
+  side effects: changes hazard levels in graph; advances rng (one
+           rng.choice call without replacement).
+
+clear(graph: RoadGraph, u: NodeId, v: NodeId) -> None
+  Sets the hazard of road u - v to 0.0 (for Phase 2 responder agents). The
+  only way hazard decreases. The road may re-ignite from hazardous neighbours
+  in a later step.
+
+is_blocked(graph: RoadGraph, u: NodeId, v: NodeId) -> bool
+  True iff graph.hazard(u, v) >= params.block_threshold.
+
+blocked_edges(graph: RoadGraph) -> list[EdgeKey]
+  Keys of all blocked roads, sorted.
+
+--- Private helpers --------------------------------------------------------------
+_require_fraction(name, value, *, zero_allowed) -> None
+  InvalidValueError unless value is a finite, non-bool number in [0, 1]
+  (zero_allowed=True) or (0, 1] (zero_allowed=False).
+_require_generator(rng) -> None
+  InvalidValueError unless rng is a numpy.random.Generator.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+import numpy as np
+from env.graph import load_map
+from env.hazard import HazardModel, HazardParams, HazardType
+
+graph = load_map("maps/campus.json")
+model = HazardModel(HazardParams.for_type(HazardType.FIRE))
+rng = np.random.default_rng(42)
+model.ignite_random(graph, 1, rng)              # where the fire starts
+newly_ignited = model.step(graph, rng)          # one timestep
+print(model.blocked_edges(graph))
+
+In a simulation, go through Environment.step() instead of calling step()
+directly, so that the environment's own Generator is used.
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- One hazard type per model, and one parameter set for the whole map: no
+  per-road flammability, wind direction or terrain height.
+- Spread is purely topological (roads sharing a node). Road length and the
+  straight-line distance between roads play no role, so a hazard crosses a
+  long road and a short road equally fast.
+- At most one ring per timestep, even with spread_prob = 1.
+- Hazard never recedes by itself (no burn-out, no draining). Only clear()
+  lowers it, and a cleared road can re-ignite on the very next step.
+- The presets were tuned on the three sample maps with the default speed. A
+  small map (tiny, 10 roads) is fully hazardous in about 20 timesteps whatever
+  the seed. Re-tune (Phase 3 varies the spread rate) if speed or map scale
+  changes a lot.
+- Levels are rounded to 9 decimals after growth, so a growth_rate below about
+  1e-9 has no effect.
+- A blocked road keeps growing to 1.0 and keeps spreading.
+- The spread rule gives the TRUE state. What agents believe about it is
+  Phase 3 (Bayesian network); Phase 1 agents read the true hazard directly.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: HazardType, HazardParams (with for_type
+                     presets), HazardModel (step, ignite, ignite_random, clear,
+                     is_blocked, blocked_edges).

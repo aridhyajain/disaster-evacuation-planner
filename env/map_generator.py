@@ -46,7 +46,7 @@ def generate_grid_map(
         seed: Integer seed, or an existing ``numpy.random.Generator`` to draw from.
         exits: Number of EXIT nodes, chosen among the non-shelter nodes.
         spacing: Distance between adjacent nodes, i.e. the length of every road (> 0).
-        road_capacity: Capacity of a normal road (persons per timestep, >= 1).
+        road_capacity: Capacity of a normal road (max agents on it at the same time, >= 1).
         low_capacity_roads: How many roads get ``low_capacity`` instead.
         low_capacity: Capacity of a low-capacity (bottleneck) road (>= 1).
         shelter_capacity: Capacity of every shelter (>= 1).

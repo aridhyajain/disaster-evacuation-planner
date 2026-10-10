@@ -41,7 +41,8 @@ generate_grid_map(rows: int, cols: int, shelters: int,
     exits               int, 0 .. rows * cols - shelters. Number of EXIT nodes.
     spacing             finite number > 0. Distance between adjacent nodes and
                         therefore the length of every road.
-    road_capacity       int >= 1. Capacity of a normal road (persons/timestep).
+    road_capacity       int >= 1. Capacity of a normal road: the maximum number
+                        of agents on it at the same time (see env/graph.txt).
     low_capacity_roads  int, 0 .. number of roads. How many roads are
                         bottlenecks.
     low_capacity        int >= 1. Capacity of a bottleneck road.
@@ -103,3 +104,6 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: generate_grid_map; used to create
                      maps/city_grid.json.
+2026-10-10  Aridhya  Documentation only: road_capacity described as the maximum
+                     number of agents on a road at the same time (was
+                     "persons/timestep"). No behaviour change.

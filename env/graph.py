@@ -2,7 +2,11 @@
 
 The disaster area is a weighted graph G = (V, E) (methodology section 1). Nodes are
 intersections, building exits and shelters; edges are road segments carrying a length, a
-capacity (persons per timestep), a hazard level and the current occupancy.
+capacity, a hazard level and the current occupancy.
+
+Capacity is the maximum number of agents that can be on the road at the same time. This is
+how the methodology's "capacity (persons per timestep)" is interpreted: at every timestep a
+road holds at most ``capacity`` persons.
 
 ``RoadGraph`` wraps an undirected ``networkx.Graph`` and is the only way the rest of the code
 reads or writes node and edge attributes. Full reference documentation: ``env/graph.txt``.
@@ -91,6 +95,10 @@ class RoadGraph:
     Invariants guaranteed for every edge: ``length > 0``, ``length`` is at least the
     straight-line distance between the endpoints (within ``HEURISTIC_TOLERANCE``),
     ``capacity >= 1``, ``0 <= hazard <= 1`` and ``occupancy >= 0``.
+
+    ``capacity`` is the maximum number of agents that can be on the road at the same time
+    (both directions combined). The graph only stores it; the limit is enforced by
+    ``Environment.enter_edge`` (``env/environment.py``), not by ``set_occupancy``.
     """
 
     def __init__(self, name: str = "unnamed") -> None:
@@ -169,6 +177,7 @@ class RoadGraph:
     ) -> None:
         """Add the bidirectional road ``u — v`` with occupancy 0.
 
+        ``capacity`` is the maximum number of agents that can be on the road at the same time.
         ``length`` defaults to the Euclidean distance between the endpoints. An explicit
         length shorter than that distance is rejected, because it would make the Euclidean
         A* heuristic inadmissible. Raises ``UnknownNodeError`` for an unknown endpoint and
@@ -314,7 +323,7 @@ class RoadGraph:
         return self._edge(u, v)["length"]
 
     def capacity(self, u: NodeId, v: NodeId) -> int:
-        """Capacity of road ``u — v`` in persons per timestep (>= 1)."""
+        """Capacity of road ``u — v``: the most agents that can be on it at the same time (>= 1)."""
         return self._edge(u, v)["capacity"]
 
     def hazard(self, u: NodeId, v: NodeId) -> float:
@@ -343,6 +352,8 @@ class RoadGraph:
         """Set the occupancy of road ``u — v``; ``value`` must be an int >= 0.
 
         Occupancy may exceed capacity (overcrowding); ``congestion`` then saturates at 1.
+        This low-level setter does not enforce capacity: the simulation moves agents through
+        ``Environment.enter_edge`` / ``leave_edge``, which treat capacity as a hard limit.
         """
         data = self._edge(u, v)
         if not _is_int(value) or value < 0:

@@ -24,6 +24,19 @@ Design decision - undirected graph, one edge per road:
   * capacity and occupancy are shared by both directions of travel. The key
     does not record a direction; code that needs one must store it separately.
 
+What edge "capacity" means:
+  The capacity of a road is the MAXIMUM NUMBER OF AGENTS THAT CAN BE ON THE
+  ROAD AT THE SAME TIME (both directions combined). This is how the
+  methodology's "capacity (persons per timestep)" is interpreted: at every
+  timestep a road holds at most `capacity` persons. It is NOT a flow rate (it
+  does not limit how many agents may enter per timestep, only how many are on
+  the road at once), so a long road and a short road with the same capacity
+  hold the same number of agents.
+  RoadGraph only stores capacity and derives congestion = occupancy / capacity
+  from it. The limit itself is enforced by Environment.enter_edge
+  (env/environment.txt), which refuses entry to a full road; set_occupancy is
+  a low-level setter and does not enforce it.
+
 Invariants of every RoadGraph edge (enforced by add_edge and the setters):
   length > 0; length >= straight-line distance between the endpoints (minus
   HEURISTIC_TOLERANCE); capacity >= 1; 0 <= hazard <= 1; occupancy >= 0.
@@ -35,9 +48,10 @@ DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: networkx (third party); json, math, enum, numbers, pathlib (stdlib).
             No other project file.
-USED BY:    env/map_generator.py, tests/test_graph.py,
-            tests/test_map_generator.py.
-            Planned: hazard model, search, agents, simulation engine.
+USED BY:    env/map_generator.py, env/hazard.py, env/environment.py,
+            tests/test_graph.py, tests/test_map_generator.py,
+            tests/test_hazard.py, tests/test_environment.py.
+            Planned: search, agents, simulation engine.
 
 ================================================================================
 JSON MAP FORMAT
@@ -50,10 +64,17 @@ JSON MAP FORMAT
   "edges": [ {"u": str, "v": str,
               "length": float            (optional; default = Euclidean
                                           distance between u and v),
-              "capacity": int            (persons per timestep),
+              "capacity": int            (max agents on the road at the same
+                                          time; int >= 1),
               "hazard": float            (optional; default 0.0)} ]
 }
 
+- Edge "capacity" is the maximum number of agents that can be on the road at
+  the same time, both directions combined (the interpretation of the
+  methodology's "persons per timestep"; see PURPOSE). A node's "capacity" is
+  different: it is the total number of people a shelter can hold.
+- A nonzero edge "hazard" means the road is already hazardous at time 0: the
+  hazard model grows it and spreads from it (env/hazard.txt).
 - "name", "nodes" and "edges" are all required. Unknown keys anywhere are an
   error (this catches typos such as "lenght", which would otherwise silently
   fall back to the default length).
@@ -146,7 +167,8 @@ add_edge(u: NodeId, v: NodeId, capacity: int,
          length: float | None = None, hazard: float = 0.0) -> None
   Adds the bidirectional road u - v with occupancy 0.
   inputs:  u, v - existing, different node ids with no road between them yet
-           capacity - int >= 1, persons per timestep
+           capacity - int >= 1, maximum number of agents on the road at the
+                      same time (both directions combined)
            length - finite number > 0 and >= euclidean(u, v) - 1e-9;
                     None means "use euclidean(u, v)"
            hazard - number in [0, 1]
@@ -192,7 +214,8 @@ edge_key(u: NodeId, v: NodeId) -> EdgeKey   (static method)
   Same as the module function edge_key. Part of the fixed interface.
 
 length(u, v) -> float      physical length d(e), > 0
-capacity(u, v) -> int      persons per timestep, >= 1
+capacity(u, v) -> int      maximum number of agents on the road at the same
+                           time, >= 1 (see "What edge capacity means")
 hazard(u, v) -> float      current hazard level in [0, 1]; 0.0 unless the map
                            or set_hazard says otherwise
 occupancy(u, v) -> int     agents currently on the road, both directions
@@ -207,7 +230,9 @@ set_hazard(u: NodeId, v: NodeId, value: float) -> None
 
 set_occupancy(u: NodeId, v: NodeId, value: int) -> None
   inputs:  value - int >= 0 (floats and bool rejected). May exceed capacity;
-           congestion then saturates at 1.0.
+           congestion then saturates at 1.0. Capacity is NOT enforced here;
+           the simulation moves agents with Environment.enter_edge /
+           leave_edge, which treat capacity as a hard limit.
   raises:  InvalidValueError if invalid; the old value is kept.
   side effects: mutates the edge.
 
@@ -280,3 +305,10 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: NodeType, RoadGraph, exceptions, JSON map
                      format, load_map / save_map / map_from_dict / map_to_dict.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 2): edge capacity defined
+                     as the maximum number of agents on the road at the same
+                     time (the interpretation of the methodology's "persons per
+                     timestep") in the docstrings, PURPOSE, JSON MAP FORMAT and
+                     the add_edge / capacity / set_occupancy entries. Noted that
+                     the limit is enforced by Environment.enter_edge. USED BY
+                     updated. No behaviour change.
