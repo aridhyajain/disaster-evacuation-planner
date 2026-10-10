@@ -1,0 +1,66 @@
+FILE:   tests/test_quick_compare.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for eval/quick_compare.py: the rows (methods, columns, statistics),
+determinism, the separation of "no_plan" retries from real replans, undefined
+statistics, the text table and the command line. All on the tiny map with 3 to
+5 seeds, so the file runs in a few seconds.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_quick_compare.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/quick_compare.py, env/graph.py, env/hazard.py; numpy; pytest;
+            maps/tiny.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Fixture:   tiny_rows   compare(tiny, 6 agents, 3 seeds), computed once.
+
+Tests
+  test_rows_cover_the_four_methods           bfs, ucs, astar, static; flags
+  test_all_columns_are_present_and_defined   10 columns, every Stat has n == 3
+  test_compare_is_deterministic              two calls give equal rows
+  test_the_statistics_are_the_mean_and_sample_std_over_the_seeds
+  test_seeds_are_0_to_n_minus_1_and_one_seed_has_zero_std
+  test_the_static_row_is_the_replan_false_baseline    earthquake: 0 replans
+  test_split_replans_separates_the_no_plan_retries
+  test_no_plan_retries_are_reported_in_their_own_column
+                                             replans + no_plan == total replan
+                                             events; no_plan really occurs
+  test_undefined_statistic_when_nobody_arrives        0 agents -> Stat(None..)
+  test_compare_validation                    n_seeds, n_agents, missing map
+  test_format_table_has_every_column_and_every_method
+  test_command_line_prints_the_table
+  test_command_line_is_deterministic
+  test_command_line_rejects_bad_arguments    exit 2, message on stderr
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_quick_compare.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Only the tiny map is used, where the four methods often coincide; the tests
+  check the bookkeeping (columns, statistics, determinism), not that the
+  methods differ in any particular direction.
+- The no_plan test relies on an earthquake with 5 ignitions stranding agents on
+  the tiny map for seeds 0-4; it asserts that this happens, so a change of the
+  random streams would fail it visibly rather than let it pass vacuously.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6 (consistency pass, rule b): one-line
+                     docstrings added to the helper functions and stub-class
+                     methods that had none. No test changed.

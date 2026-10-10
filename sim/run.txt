@@ -1,0 +1,189 @@
+FILE:   sim/run.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The command-line entry point: runs ONE scenario, prints a readable summary of
+its RunResult and optionally writes a JSON file, a PNG of the final frame, a
+GIF, or opens an interactive animation window.
+
+    venv/Scripts/python.exe -m sim.run --map campus --agents 50 --seed 1
+    venv/Scripts/python.exe -m sim.run --map city_grid_tight --agents 100 \
+        --seed 7 --gif outputs/run.gif
+    venv/Scripts/python.exe -m sim.run --map city_grid --agents 100 --seed 6 \
+        --gif outputs/long.gif --gif-step 5
+
+An interactive window opens ONLY with --animate. Everything else is headless.
+
+The run is exactly build_scenario("maps/<name>.json", ...).run(): same seed,
+same numbers (tested). The map is passed to build_scenario as a path; since
+step 6 a loaded RoadGraph would give the identical run, because
+RoadGraph.copy() keeps the neighbour order (OI-003 in
+docs/design_decisions.md, resolved).
+
+================================================================================
+OPTIONS
+================================================================================
+--map NAME|PATH     a name in maps/ without .json (tiny, campus, city_grid,
+                    city_grid_tight, city_grid_overfull) or a path to a map
+                    file. Default campus.
+                    A bare name is looked up in the repository's maps/ folder,
+                    whatever the current directory is.
+--agents N          number of evacuees, int >= 0. Default 50.
+--seed S            int >= 0; fixes hazard and start nodes. Default 0.
+--planner P         bfs | ucs | astar. Default astar.
+--hazard H          fire | flood | earthquake. Default fire. Selects the
+                    HazardParams preset (env/hazard.txt).
+--ignitions K       roads ignited at random at the start, int >= 0. Default 1.
+--spread P          override the preset's spread_prob, float in [0, 1].
+--growth G          override the preset's growth_rate, float in [0, 1].
+--max-steps N       the run stops when the clock reaches N, int >= 1.
+                    Default 300.
+--cutoff N          timesteps for the "evacuated before cutoff" metric, int >= 0.
+                    Default: max-steps.
+--static            static-route baseline: replan=False.
+--animate           open an interactive window (needs a display).
+--gif PATH          write an animated GIF (name must end in .gif).
+--gif-step N        with --gif: use every Nth timestep as a frame, int >= 1.
+                    Default 1 (every timestep). The first and the LAST
+                    timestep are always in the GIF, so a run of T timesteps
+                    gives ceil((T - 1) / N) + 1 frames (T frames for N = 1; 2
+                    frames for any N >= T - 1). It is passed to save_gif as
+                    frame_step (viz/animate.txt). It changes neither the run,
+                    nor the summary, nor --png / --json / --animate, and is
+                    ignored without --gif.
+--png PATH          write the FINAL frame as PNG (name must end in .png).
+--json PATH         write RunResult.to_dict() as JSON (indent 2).
+-h, --help
+
+The three file options create missing parent folders. They can be combined; the
+trace is recorded once (it does not change the result).
+
+================================================================================
+EXIT CODES
+================================================================================
+0   success (also --help)
+2   bad arguments: argparse prints "usage" and "error: argument --x: ..." to
+    stderr; the same code and an "error: ..." line are used for a value the
+    scenario rejects (for example more --ignitions than roads) and for a map
+    file that cannot be read. Nothing is run and nothing is written.
+1   an output file could not be written (after the summary was printed).
+
+================================================================================
+THE SUMMARY
+================================================================================
+Header (map, hazard parameters actually used, planner, seed, agents, limits)
+then:
+  evacuated             arrived/total, percentage, percentage before the cutoff
+  evacuation time       mean and worst, in timesteps (arrived agents only)
+  stranded at the end   n_stranded
+  waiting               total wait steps, most agents waiting at once
+  congestion            peak and mean (peak is almost always 1.00, see DD-021)
+  shelters (load/cap)   load/capacity per shelter, "(+k)" = k agents over
+  capacity violations   agents beyond capacity, summed over shelters
+  planning              planner calls, replan events and their reasons
+  search effort         nodes expanded in total and per search
+  hazard exposure       mean cumulative exposure per agent
+  steps run
+Definitions of every number: eval/metrics.txt.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError, RoadGraph),
+            env/hazard.py (HazardParams, HazardType), eval/metrics.py
+            (RunResult), sim/engine.py (StepSnapshot), sim/scenario.py
+            (PLANNERS, build_scenario); viz/animate.py (save_frame_png,
+            save_gif, animate, FIGURE_SIZE; imported only when a picture is
+            requested); matplotlib.pyplot (imported only for --animate);
+            argparse, collections.abc, dataclasses, json, pathlib, sys
+            (stdlib).
+USED BY:    eval/quick_compare.py (resolve_map_path, int_at_least,
+            map_argument), tests/test_run.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants:  REPO_ROOT (Path), MAPS_DIR (Path, REPO_ROOT / "maps").
+
+--- main(argv: Sequence[str] | None = None) -> int -------------------------------
+Parses argv (None = sys.argv[1:]), runs, prints, writes, returns the exit code.
+Never calls sys.exit and never raises for bad input; unexpected exceptions
+(bugs) propagate. Order: build scenario -> run -> print summary -> --json ->
+--png -> --gif -> --animate.
+  side effects: stdout, stderr, the files asked for; may open a window.
+
+--- build_parser() -> argparse.ArgumentParser -------------------------------------
+The parser described under OPTIONS.
+
+--- resolve_map_path(name_or_path: str | Path) -> Path ----------------------------
+A bare name (no folder separator, no .json) is looked up as maps/<name>.json in
+the repository; anything else is tried as a path as given and then relative to
+the repository root.
+  raises:  FileNotFoundError listing the available maps
+
+--- available_maps() -> list[str] --------------------------------------------------
+Sorted names of maps/*.json without the suffix.
+
+--- format_summary(result, graph, map_name, hazard_name, hazard_params,
+                    n_ignitions, replan, max_steps) -> str ------------------------
+The text block that main() prints.
+
+--- argparse type= helpers --------------------------------------------------------
+Public so that eval/quick_compare.py shares them. Each returns (or is) a
+function str -> value that raises argparse.ArgumentTypeError with the message
+shown to the user.
+int_at_least(minimum: int) -> Callable[[str], int]
+  parser for an integer >= minimum ("'x' is not an integer", "must be an
+  integer >= N, got V")
+unit_float(text: str) -> float
+  a number in [0, 1]; nan is rejected
+output_path(suffix: str) -> Callable[[str], Path]
+  parser for a file name ending in suffix (".gif", ".png"; case-insensitive)
+map_argument(text: str) -> Path
+  resolve_map_path(text), with FileNotFoundError turned into
+  ArgumentTypeError
+
+Private helper: _show_interactive(graph, trace) creates the pyplot figure for
+--animate, runs animate() in it and blocks in plt.show().
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m sim.run --map tiny --agents 10 --animate
+venv/Scripts/python.exe -m sim.run --map campus --agents 50 --seed 3 --static
+venv/Scripts/python.exe -m sim.run --map city_grid --hazard flood --ignitions 3 \
+    --spread 0.2 --json outputs/flood.json --png outputs/flood.png
+
+from sim.run import main
+assert main(["--map", "tiny", "--agents", "5", "--seed", "1"]) == 0
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- All agents share one planner and one replan flag (build_scenario).
+- No option for the cost weights (alpha, beta), the speed, the ignition roads
+  or the retry interval; use build_scenario directly for those.
+- --animate needs an interactive matplotlib backend; with only Agg the window
+  does not appear and matplotlib prints a warning.
+- --json writes the RunResult only; the trace is not saved.
+- The summary prints the hazard parameters actually used, but the map's own
+  initial hazards (a "hazard" key on a road in the map file) are not listed.
+- GIFs of runs that last the whole of max-steps (300 frames) take about a
+  minute and a half; use --gif-step (for example 5) to thin them out.
+- No option for the GIF's frame rate or resolution (save_gif's fps and dpi keep
+  their defaults); call viz.animate.save_gif directly for those.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: main, build_parser, resolve_map_path,
+                     available_maps, format_summary, argument helpers.
+2026-10-10  Aridhya  Phase 1 step 6: new option --gif-step N (every Nth timestep
+                     as a GIF frame, default 1, passed to save_gif as
+                     frame_step). Documentation: OI-003 is resolved (path and
+                     graph give the same run); city_grid_overfull in the list
+                     of maps; the argparse helpers documented one by one;
+                     DEPENDS ON / USED BY corrected.

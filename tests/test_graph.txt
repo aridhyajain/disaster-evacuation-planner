@@ -1,0 +1,118 @@
+FILE:   tests/test_graph.py
+PHASE:  1 (step 1 - map format and road graph loader)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for env/graph.py: every public RoadGraph method, the exceptions,
+the JSON map loader / saver and its validation rules, and the five sample maps
+in maps/ (tiny, campus, city_grid, city_grid_tight, city_grid_overfull).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_graph.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py; pytest; maps/tiny.json, maps/campus.json,
+            maps/city_grid.json, maps/city_grid_tight.json,
+            maps/city_grid_overfull.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  MAPS_DIR, SAMPLE_MAPS
+      The maps/ folder and the names of the five sample maps (the parameters
+      of the copy-order and sample-map tests).
+  orders(g: RoadGraph) -> dict
+      Every ordered list a RoadGraph exposes: nodes(), edges(), shelters(),
+      exits() and neighbors(n) for every node. Two graphs with equal orders()
+      break ties the same way in every search.
+  graph() -> RoadGraph                       (pytest fixture)
+      Four-node graph built with add_node / add_edge: exit a (0,0),
+      intersection b (3,0), shelters s1 (3,4, capacity 10) and s2 (-2,0,
+      capacity 5); roads a-b, b-s1 (length 4.5, hazard 0.25), a-s2, a-s1.
+  base_map() -> dict
+      A small valid map dictionary (a, b, shelter s). Returns a fresh dict each
+      call; the validation tests break one thing in it.
+  write_map(tmp_path: Path, data) -> Path
+      Writes data as JSON into tmp_path and returns the file path.
+  reachable(g: RoadGraph, start: str, banned: set) -> set[str]
+      BFS over g.neighbors that skips the roads whose edge_key is in banned.
+  INVALID_MAPS
+      List of (label, function that breaks base_map(), regex the error message
+      must match). One test case per entry.
+
+Tests (grouped as in the file)
+  Nodes and topology: NodeType values; name / repr; nodes(), edges() return
+      canonical keys; has_node / has_edge; neighbors; node_type; position;
+      shelters; exits; shelter_capacity (and its error on a non-shelter);
+      returned lists are copies.
+  Edge attributes: edge_key symmetry (method, static call and module function);
+      default vs explicit length; initial capacity / hazard / occupancy;
+      accessors ignore direction; set_hazard and set_occupancy accept valid
+      and reject invalid values (leaving the old value in place); congestion
+      = occupancy / capacity clipped to 1.
+  Geometry: euclidean; nearest_shelter_distance (and its no-shelter error).
+  Copy: copy() equals the original and changes on either side do not leak
+      (test_copy_is_equal_but_independent).
+      ORDER (OI-003, fixed in step 6):
+      test_copy_preserves_node_edge_and_neighbour_order - for each of the five
+        sample maps nodes(), edges() and neighbors(n) of every node are
+        identical after copy(), after a copy of a copy and after a third copy;
+        the original is not reordered either.
+      test_copy_preserves_order_when_roads_were_added_out_of_node_order - a
+        hand-built graph whose roads were added in an order that edges() does
+        not reproduce (re-inserting them in edges() order, as
+        networkx.Graph.copy() does, would reorder the neighbours of "c").
+      test_copy_keeps_hazard_and_occupancy_of_every_road - on campus, with a
+        different hazard and occupancy on every road.
+      The first two FAIL with the old copy() (checked when they were written).
+  Unknown nodes / edges: every method raises UnknownNodeError /
+      UnknownEdgeError (both KeyError subclasses) with a readable message.
+  add_node / add_edge: every validation rule, coincident endpoints, the
+      1e-9 heuristic tolerance, validate().
+  Load / save: loading a valid map (defaults for length and hazard); str path;
+      missing file; save -> load round trip (hazard kept, occupancy not);
+      dict round trip; test_load_map_rejects_invalid_map runs every entry of
+      INVALID_MAPS (duplicate ids, unknown nodes, self-loops, duplicate and
+      reversed-duplicate edges, bad lengths / capacities / hazards, shelter
+      without capacity, no shelters, nodes cut off from all shelters, edge
+      shorter than the straight line, structural errors) and checks the
+      message starts with the file path; invalid JSON; non-object top level;
+      heuristic tolerance through the loader.
+  Sample maps: all five load, pass validate(), keep
+      length >= Euclidean distance on every edge and survive save -> reload
+      (the CONTENT survives, compared with map_to_dict; the neighbour order of
+      a hand-written map need not, see OI-004 / env/graph.txt);
+      shape checks for tiny (8 nodes, 1 shelter, 1 exit), campus (30 nodes,
+      2 shelters, 2 exits, footbridge bottleneck, exits still reach both
+      shelters with the footbridge and the main bridge closed) and city_grid
+      (100 nodes, 180 roads of length 1, 3 boundary shelters, a few
+      low-capacity roads).
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_graph.py
+venv/Scripts/python.exe -m pytest tests/test_graph.py -k "invalid_map" -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The campus and city_grid shape tests hard-code node names and counts, so
+  they must be updated if those map files are edited.
+- Error messages are matched by regex; rewording a message in env/graph.py
+  may need the matching pattern updated here.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6: three tests that copy() preserves node, edge
+                     and neighbour order (all five sample maps, a copy of a
+                     copy, a graph built out of order) and keeps hazard and
+                     occupancy; helper orders(); SAMPLE_MAPS now includes
+                     city_grid_tight and city_grid_overfull.

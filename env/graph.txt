@@ -1,0 +1,398 @@
+FILE:   env/graph.py
+PHASE:  1 (step 1 - map format and road graph loader)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Holds the road network G = (V, E) of methodology section 1 and reads/writes it as
+a JSON map file.
+
+- RoadGraph wraps an undirected networkx.Graph. It is the ONLY way the rest of
+  the code reads or writes node and edge attributes; nothing outside this file
+  touches the networkx object.
+- load_map / save_map (and map_from_dict / map_to_dict) convert between a
+  RoadGraph and the JSON map format, with full validation on load.
+
+Design decision - undirected graph, one edge per road:
+  Roads are bidirectional, so each road is stored once. Consequences:
+  * (u, v) and (v, u) are the same road. Every edge method accepts the two
+    nodes in either order.
+  * The canonical key of a road is edge_key(u, v): the two node ids in sorted
+    order. edge_key(u, v) == edge_key(v, u). Use it (never a raw (u, v) tuple)
+    as the key of reservation tables and belief dictionaries.
+  * capacity and occupancy are shared by both directions of travel. The key
+    does not record a direction; code that needs one must store it separately.
+
+What edge "capacity" means:
+  The capacity of a road is the MAXIMUM NUMBER OF AGENTS THAT CAN BE ON THE
+  ROAD AT THE SAME TIME (both directions combined). This is how the
+  methodology's "capacity (persons per timestep)" is interpreted: at every
+  timestep a road holds at most `capacity` persons. It is NOT a flow rate (it
+  does not limit how many agents may enter per timestep, only how many are on
+  the road at once), so a long road and a short road with the same capacity
+  hold the same number of agents.
+  RoadGraph only stores capacity and derives congestion = occupancy / capacity
+  from it. The limit itself is enforced by Environment.enter_edge
+  (env/environment.txt), which refuses entry to a full road; set_occupancy is
+  a low-level setter and does not enforce it.
+
+Invariants of every RoadGraph edge (enforced by add_edge and the setters):
+  length > 0; length >= straight-line distance between the endpoints (minus
+  HEURISTIC_TOLERANCE); capacity >= 1; 0 <= hazard <= 1; occupancy >= 0.
+The length rule is what keeps the A* heuristic (Euclidean distance to the
+nearest shelter, methodology section 3) admissible and consistent.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: networkx (third party); copy, json, math, enum, numbers, pathlib,
+            typing (stdlib). No other project file.
+USED BY:    every other module of the project:
+            env/map_generator.py, env/hazard.py, env/environment.py,
+            search/world_view.py, search/cost.py, search/algorithms.py,
+            agents/base.py, agents/evacuee.py, sim/engine.py, sim/scenario.py,
+            sim/run.py, eval/metrics.py, eval/quick_compare.py,
+            viz/animate.py,
+            and the tests: tests/test_graph.py, test_map_generator.py,
+            test_hazard.py, test_environment.py, test_world_view.py,
+            test_cost.py, test_algorithms.py, test_agent_base.py,
+            test_evacuee.py, test_engine.py, test_scenario.py,
+            test_metrics.py, test_animate.py, test_quick_compare.py.
+            Agents use the graph for static topology and road lengths only
+            (agents/evacuee.txt); the engine, the metrics and the visualiser
+            read the true hazard and occupancy.
+NOTE:       search/ uses only topology and geometry from the graph (neighbors,
+            length, euclidean, shelters, has_node). Hazard, occupancy and
+            congestion reach the planners through a WorldView
+            (search/world_view.txt), never through these methods directly.
+
+================================================================================
+JSON MAP FORMAT
+================================================================================
+{
+  "name":  str,
+  "nodes": [ {"id": str, "x": float, "y": float,
+              "type": "intersection" | "exit" | "shelter",
+              "capacity": int            (shelters only, required for them)} ],
+  "edges": [ {"u": str, "v": str,
+              "length": float            (optional; default = Euclidean
+                                          distance between u and v),
+              "capacity": int            (max agents on the road at the same
+                                          time; int >= 1),
+              "hazard": float            (optional; default 0.0)} ]
+}
+
+- Edge "capacity" is the maximum number of agents that can be on the road at
+  the same time, both directions combined (the interpretation of the
+  methodology's "persons per timestep"; see PURPOSE). A node's "capacity" is
+  different: it is the total number of people a shelter can hold.
+- A nonzero edge "hazard" means the road is already hazardous at time 0: the
+  hazard model grows it and spreads from it (env/hazard.txt).
+- "name", "nodes" and "edges" are all required. Unknown keys anywhere are an
+  error (this catches typos such as "lenght", which would otherwise silently
+  fall back to the default length).
+- x and y are planar coordinates in the same unit as "length".
+- "length": null is treated the same as leaving it out.
+- Occupancy is runtime state: it is never stored, and is 0 after loading.
+- save_map writes one node / edge per line, always with explicit "length" and
+  "hazard", edges with u and v in sorted (edge_key) order.
+
+Validation on load - each failure raises MapFormatError, whose message starts
+with the file path and, where it applies, the entry ("nodes[3]", "edges[7]"):
+  * file is not valid JSON; top level / an entry is not an object; a required
+    key is missing; an unknown key is present; "nodes"/"edges" is not a list
+  * node id is not a non-empty string; duplicate node id
+  * x or y is not a finite number
+  * unknown node type
+  * shelter without "capacity", or capacity not an int >= 1
+  * "capacity" on a node that is not a shelter
+  * edge references an unknown node
+  * self-loop (u == v)
+  * duplicate edge, including the reversed duplicate (a-b and b-a)
+  * length not a finite number > 0 (also: endpoints at the same position and
+    no explicit length, since the default would be 0)
+  * edge capacity not an int >= 1 (2.5 and 2.0 are both rejected; booleans too)
+  * hazard not a number in [0, 1]
+  * HEURISTIC CHECK: length < Euclidean distance between the endpoints - 1e-9.
+    The message names the edge.
+  * no shelter nodes at all
+  * some node cannot reach any shelter (its connected component contains no
+    shelter; this also rejects isolated nodes). The message lists the nodes.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Type aliases:  NodeId = str        EdgeKey = tuple[str, str]
+Constant:      HEURISTIC_TOLERANCE = 1e-9
+
+--- Exceptions -----------------------------------------------------------------
+RoadGraphError(Exception)                  base class of all errors below
+UnknownNodeError(RoadGraphError, KeyError) node id not in the graph
+UnknownEdgeError(RoadGraphError, KeyError) the two nodes exist but no road
+                                           joins them
+InvalidValueError(RoadGraphError, ValueError)
+                                           attribute value out of range, or a
+                                           structural rule broken in add_node /
+                                           add_edge / validate
+MapFormatError(RoadGraphError, ValueError) map file or map dict is malformed
+                                           or fails validation
+str() of the two KeyError subclasses is the plain message (no extra quotes).
+
+--- class NodeType(Enum) -------------------------------------------------------
+INTERSECTION = "intersection", EXIT = "exit", SHELTER = "shelter".
+The values are the strings used in the "type" field of map files.
+
+--- edge_key(u: NodeId, v: NodeId) -> EdgeKey   (module function) ---------------
+Canonical key of the road between u and v: (u, v) if u <= v else (v, u).
+  inputs:  u, v - node ids (str).
+  output:  tuple of the two ids in sorted order; hashable;
+           edge_key(u, v) == edge_key(v, u).
+  raises:  nothing. Pure function - it does NOT check that the road (or the
+           nodes) exist. Use RoadGraph.has_edge for that.
+  side effects: none.
+
+--- class RoadGraph ------------------------------------------------------------
+RoadGraph(name: str = "unnamed")
+  Creates an empty graph.  name - label used in error messages and map files.
+
+Methods that take a node raise UnknownNodeError if it is not in the graph.
+Methods that take an edge (u, v) accept the nodes in either order and raise
+UnknownNodeError if a node is unknown, else UnknownEdgeError if no road joins
+them. None of the read methods has side effects.
+
+name -> str   (read-only property)
+  The map name.
+
+add_node(node_id: NodeId, x: float, y: float,
+         node_type: NodeType = NodeType.INTERSECTION,
+         shelter_capacity: int | None = None) -> None
+  Adds a node.
+  inputs:  node_id - non-empty str, not already used
+           x, y - finite numbers, planar coordinates
+           node_type - a NodeType member
+           shelter_capacity - int >= 1 for SHELTER nodes (required);
+                              must be None for every other type
+  raises:  InvalidValueError (duplicate id, bad id, bad coordinates, bad type,
+           missing / invalid / unexpected shelter capacity)
+  side effects: mutates the graph.
+
+add_edge(u: NodeId, v: NodeId, capacity: int,
+         length: float | None = None, hazard: float = 0.0) -> None
+  Adds the bidirectional road u - v with occupancy 0.
+  inputs:  u, v - existing, different node ids with no road between them yet
+           capacity - int >= 1, maximum number of agents on the road at the
+                      same time (both directions combined)
+           length - finite number > 0 and >= euclidean(u, v) - 1e-9;
+                    None means "use euclidean(u, v)"
+           hazard - number in [0, 1]
+  raises:  UnknownNodeError (unknown endpoint); InvalidValueError (self-loop,
+           duplicate road in either direction, bad capacity / length / hazard,
+           length shorter than the straight-line distance, coincident
+           endpoints with no explicit length)
+  side effects: mutates the graph.
+
+validate() -> None
+  Whole-graph checks: at least one shelter, and every node can reach a shelter.
+  raises:  InvalidValueError naming up to 10 of the stranded nodes.
+  Called by load_map / map_from_dict and by generate_grid_map; call it yourself
+  after building a graph by hand with add_node / add_edge.
+
+nodes() -> list[NodeId]
+  All node ids in insertion order (a new list each call).
+
+edges() -> list[EdgeKey]
+  Canonical key of every road (a new list each call), in a fixed,
+  deterministic order: the roads are grouped by their first endpoint in
+  nodes() order, and each group is in that node's neighbors() order (this is
+  how networkx lists the edges of an undirected graph). For a map written by
+  save_map or built by generate_grid_map that IS the order in which the roads
+  were added; for a hand-written map file it need not be (it is not for
+  maps/tiny.json and maps/campus.json). Code that needs an order that does not
+  depend on how the map was built sorts the keys (the hazard model does).
+
+has_node(node: NodeId) -> bool
+has_edge(u: NodeId, v: NodeId) -> bool
+  Membership tests; never raise.
+
+neighbors(node: NodeId) -> list[NodeId]
+  Nodes joined to node by a road, in the order the roads were added
+  (deterministic for a given map file: the order of its "edges" list). The
+  searches break ties between equal-cost routes by this order, so it is part
+  of what defines a scenario; copy() keeps it exactly.
+
+node_type(node: NodeId) -> NodeType
+position(node: NodeId) -> tuple[float, float]
+  The node's kind, and its (x, y) coordinates.
+
+shelters() -> list[NodeId]
+exits() -> list[NodeId]
+  Ids of all SHELTER / EXIT nodes in insertion order (new list each call).
+
+shelter_capacity(node: NodeId) -> int
+  Number of people the shelter can hold (>= 1).
+  raises:  InvalidValueError if node is not a shelter.
+
+edge_key(u: NodeId, v: NodeId) -> EdgeKey   (static method)
+  Same as the module function edge_key. Part of the fixed interface.
+
+length(u, v) -> float      physical length d(e), > 0
+capacity(u, v) -> int      maximum number of agents on the road at the same
+                           time, >= 1 (see "What edge capacity means")
+hazard(u, v) -> float      current hazard level in [0, 1]; 0.0 unless the map
+                           or set_hazard says otherwise
+occupancy(u, v) -> int     agents currently on the road, both directions
+                           combined; 0 initially
+congestion(u, v) -> float  min(1.0, occupancy / capacity), always in [0, 1].
+                           This is congestion(e) in the cost function.
+
+set_hazard(u: NodeId, v: NodeId, value: float) -> None
+  inputs:  value - finite number in [0, 1] (bool rejected)
+  raises:  InvalidValueError if out of range; the old value is kept.
+  side effects: mutates the edge.
+
+set_occupancy(u: NodeId, v: NodeId, value: int) -> None
+  inputs:  value - int >= 0 (floats and bool rejected). May exceed capacity;
+           congestion then saturates at 1.0. Capacity is NOT enforced here;
+           the simulation moves agents with Environment.enter_edge /
+           leave_edge, which treat capacity as a hard limit.
+  raises:  InvalidValueError if invalid; the old value is kept.
+  side effects: mutates the edge.
+
+euclidean(u: NodeId, v: NodeId) -> float
+  Straight-line distance between any two nodes (they need not be adjacent).
+
+nearest_shelter_distance(node: NodeId) -> float
+  Straight-line distance from node to the closest shelter; 0.0 at a shelter.
+  This is the A* heuristic h(n).
+  raises:  InvalidValueError if the graph has no shelters.
+
+copy() -> RoadGraph
+  Independent deep copy (nodes, edges, hazard, occupancy, name). Changing the
+  copy never changes the original and vice versa. Use it to run every baseline
+  on an identical scenario.
+  ORDER IS PRESERVED EXACTLY: nodes(), edges(), shelters(), exits() and
+  neighbors(n) for every node n return the same lists, in the same order, on
+  the copy as on the original - and on a copy of a copy. The searches break
+  ties between equal-cost routes by neighbour order, so a run on a copy is the
+  SAME run as on the original: build_scenario(path), build_scenario(graph) and
+  build_scenario(graph.copy()) give equal RunResults (tested for all sample
+  maps in tests/test_graph.py and on campus in tests/test_scenario.py).
+  Implementation: copy.deepcopy of the internal networkx graph. (Until step 6
+  it used networkx.Graph.copy(), which re-inserts the roads in edges() order
+  and so reordered the neighbours of some nodes: OI-003, resolved by DD-023.)
+  side effects: none on the original.
+
+--- Map functions --------------------------------------------------------------
+load_map(path: str | Path) -> RoadGraph
+  Reads and validates a JSON map file (UTF-8).
+  raises:  MapFormatError (see "Validation on load"); FileNotFoundError /
+           OSError if the file cannot be read; UnicodeDecodeError if it is not
+           UTF-8.
+  side effects: reads a file.
+
+save_map(graph: RoadGraph, path: str | Path) -> None
+  Writes graph as a JSON map file (UTF-8), overwriting any existing file.
+  Saves the CURRENT hazard of each edge, not occupancy. Does not validate.
+  The roads are written in edges() order (see LIMITATIONS: for a graph loaded
+  from a hand-written map this is not the order of the original file).
+  raises:  OSError if the file cannot be written.
+  side effects: writes a file.
+
+map_from_dict(data: dict, source: str = "<dict>") -> RoadGraph
+  Same as load_map but from an already-parsed dictionary. source only prefixes
+  error messages.
+  raises:  MapFormatError.
+
+map_to_dict(graph: RoadGraph) -> dict
+  The map as a dictionary in the JSON format (explicit length and hazard for
+  every edge, u/v in sorted order). Handy for comparing two maps for equality.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from env.graph import load_map
+
+graph = load_map("maps/tiny.json")
+for v in graph.neighbors("a"):
+    print(graph.edge_key("a", v), graph.length("a", v), graph.congestion("a", v))
+graph.set_hazard("e", "shelter", 0.8)
+h = graph.nearest_shelter_distance("exit")      # A* heuristic
+scenario_copy = graph.copy()                    # identical, independent scenario
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Node ids must be strings (so that edge_key can sort them).
+- Undirected only: no one-way roads, and at most one road between two nodes
+  (no parallel roads). Capacity and occupancy are not tracked per direction.
+- Topology is meant to be static once the simulation starts (methodology
+  section 11). There is no remove_node / remove_edge; a blocked road is
+  expressed through hazard, not by deleting the edge.
+- The heuristic check only guarantees length >= straight-line distance. It
+  relies on the cost function never making an edge cheaper than its length
+  (alpha, beta >= 0), which is the search module's responsibility.
+- nearest_shelter_distance considers ALL shelters, including full ones. That
+  keeps the heuristic admissible, just less tight, when a shelter is closed.
+  It is O(number of shelters) per call and not cached. search/algorithms.astar
+  therefore does not call it: it takes the minimum of euclidean() over the
+  goals it was given (search.algorithms.straight_line_heuristic), which is the
+  same value when the goals are all shelters and tighter when some are closed.
+- Coordinates are planar; latitude/longitude would need projecting first.
+- validate() is not re-run automatically after add_node / add_edge.
+- save_map -> load_map does NOT always preserve the order of neighbors()
+  (open item OI-004 in docs/design_decisions.md). save_map writes the roads in
+  edges() order; loading that file re-inserts them in that order, which lists
+  the neighbours of some nodes differently from the graph that was saved
+  whenever the original roads were not added in edges() order: 1 of 8 nodes on
+  maps/tiny.json, 13 of 30 on maps/campus.json. The grid maps (city_grid and
+  its two variants) and every map that has been through save_map once are
+  unaffected, and the map CONTENT (nodes, roads, attributes; map_to_dict) always
+  survives the round trip. Consequence: do not rewrite tiny.json or
+  campus.json with save_map and expect identical runs - equal-cost ties could
+  break differently. copy() has no such problem.
+- copy() relies on copy.deepcopy reproducing the adjacency dictionaries of
+  networkx.Graph in order. That holds for networkx 3.x and is pinned by the
+  order tests in tests/test_graph.py, which would fail if a networkx release
+  changed it.
+- save_map writes text with the platform's line endings (CRLF on Windows), so
+  the same map saved on two systems can differ byte for byte; load_map reads
+  both.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: NodeType, RoadGraph, exceptions, JSON map
+                     format, load_map / save_map / map_from_dict / map_to_dict.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 2): edge capacity defined
+                     as the maximum number of agents on the road at the same
+                     time (the interpretation of the methodology's "persons per
+                     timestep") in the docstrings, PURPOSE, JSON MAP FORMAT and
+                     the add_edge / capacity / set_occupancy entries. Noted that
+                     the limit is enforced by Environment.enter_edge. USED BY
+                     updated. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): USED BY lists the
+                     search modules and their tests; noted that planners read
+                     hazard / congestion through a WorldView and that A* uses
+                     the goal-set heuristic instead of
+                     nearest_shelter_distance. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     agents, the simulation engine, the scenario builder and
+                     the metrics. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): LIMITATIONS notes that
+                     copy() does not preserve neighbour order (OI-003). No
+                     behaviour change.
+2026-10-10  Aridhya  Phase 1 step 6, BEHAVIOUR CHANGE (fixes OI-003, DD-023):
+                     copy() now preserves node order, edge order and every
+                     node's neighbour order exactly (copy.deepcopy of the
+                     internal graph instead of networkx.Graph.copy()), so a
+                     run on a copy equals the run on the original. The
+                     LIMITATIONS entry about copy() is removed. Documentation
+                     corrected: edges() is in networkx edge order, which is the
+                     insertion order only for maps written by save_map or the
+                     generator (the docstring and this file said "insertion
+                     order"); DEPENDS ON lists copy and typing; USED BY lists
+                     sim/run.py, eval/quick_compare.py, viz/animate.py and
+                     their tests; load_map / save_map raises completed. New
+                     LIMITATIONS: save_map -> load_map can change neighbour
+                     order for hand-written maps (OI-004); line endings.

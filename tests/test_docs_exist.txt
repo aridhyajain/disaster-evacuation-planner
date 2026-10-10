@@ -1,0 +1,64 @@
+FILE:   tests/test_docs_exist.py
+PHASE:  1 (project rules - documentation enforcement)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Enforces documentation rule (a) of AGENTS.md: every .py file (except an empty
+__init__.py) has a .txt file with the same name in the same folder, which is
+non-empty and contains the headings "PURPOSE" and "CHANGELOG".
+
+The repo is walked from its root. These folders are skipped: venv, .git,
+__pycache__, outputs, .pytest_cache. An __init__.py is exempt when it is zero
+bytes or whitespace only.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: os, pathlib (stdlib); pytest runs it. No other project file.
+USED BY:    pytest (test discovery).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants: REPO_ROOT (Path), SKIPPED_DIRS (frozenset[str]),
+           REQUIRED_HEADINGS (tuple[str, ...] = ("PURPOSE", "CHANGELOG"))
+
+find_python_files(root: Path) -> list[Path]
+  inputs:  root - directory to walk.
+  output:  sorted-walk list of .py files needing a doc (skipped folders and
+           empty __init__.py files excluded).
+  raises:  OSError / UnicodeDecodeError if a file cannot be read.
+  side effects: reads files.
+
+doc_problems(py_file: Path) -> list[str]
+  inputs:  py_file - path of a .py file.
+  output:  list of problems with its .txt companion: "missing .txt file",
+           "empty .txt file", or "missing heading 'X'" per absent heading.
+           Empty list means the doc is fine.
+  raises:  OSError / UnicodeDecodeError if the .txt cannot be read.
+  side effects: reads a file.
+
+test_every_python_file_has_documentation() -> None
+  Collects the problems of every file and asserts there are none. The failure
+  message lists every offending file, not just the first.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_docs_exist.py     (Windows)
+venv/bin/python -m pytest tests/test_docs_exist.py             (Mac/Linux)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Headings are checked as plain substrings, case-sensitive; it does not verify
+  that the other template sections are present.
+- Only the folder names listed in SKIPPED_DIRS are skipped, at any depth.
+- Files are assumed to be UTF-8.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

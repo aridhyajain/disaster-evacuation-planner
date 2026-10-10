@@ -1,0 +1,256 @@
+FILE:   env/environment.py
+PHASE:  1 (step 2 - hazard spread, movement rules and the Environment)
+AUTHOR: Aridhya
+
+================================================================================
+MOVEMENT AND TIME RULES   (read this first)
+================================================================================
+1. Time is DISCRETE. The clock (Environment.time) is an int that starts at 0
+   and goes up by 1 on every Environment.step().
+2. UNIFORM SPEED. Every agent moves at the same speed, in length units per
+   timestep (methodology section 11). Default: the median road length of the
+   map, so that a typical road takes exactly one timestep.
+3. Crossing a road takes traversal_time(u, v) = max(1, ceil(length / speed))
+   timesteps. It is always a whole number >= 1; an agent is never "half way"
+   in any other sense than having timesteps left on its current road.
+4. OCCUPANCY. An agent counts toward a road's occupancy from the timestep it
+   enters the road (enter_edge) until the timestep it leaves it (leave_edge),
+   i.e. for traversal_time timesteps. Both directions of travel share the same
+   occupancy and the same capacity.
+5. CAPACITY IS HARD. Capacity is the maximum number of agents on the road at
+   the same time. When a road is full, entry is refused (can_enter is False,
+   enter_edge raises EdgeUnavailableError): the agent WAITS AT ITS NODE and
+   tries again later. Waiting agents count toward no road; nodes have no
+   capacity limit (shelter capacity is a separate rule, handled later).
+6. BLOCKED ROADS. A road whose hazard is >= block_threshold cannot be entered.
+   An agent that is ALREADY ON a road when it becomes blocked is NOT removed
+   by the environment: its occupancy stays and leave_edge still works. What
+   that means for the agent (finish crossing, turn back, casualty) is decided
+   by the simulation engine.
+7. step() advances the hazards only. It never moves agents and never changes
+   occupancy.
+
+ORDER WITHIN ONE TIMESTEP (settled by the simulation engine, DD-012 in
+docs/design_decisions.md; full description in sim/engine.txt):
+   1. arrivals: ALL leave_edge calls of the timestep,
+   2. the agents decide,   3. the agents move: all enter_edge calls,
+   4. exposure and metrics,   5. Environment.step() (hazards, then the clock).
+   So an agent can take the place of one that leaves in the same timestep, the
+   hazards advance AFTER the agents have moved, an agent that enters a road at
+   clock t with traversal time T counts toward its occupancy at t .. t+T-1,
+   and an agent on a road that becomes blocked finishes its crossing.
+   The Environment itself still takes no position: it applies enter_edge /
+   leave_edge in the order they are called. The order above is enforced by
+   sim/engine.py, which is the only caller during a simulation.
+
+================================================================================
+PURPOSE
+================================================================================
+Environment is the TRUE state of the world and the rule book for moving
+through it. It owns:
+  - the true RoadGraph (hazard and occupancy included),
+  - the HazardModel that drives the hazards,
+  - the clock,
+  - its OWN numpy.random.Generator.
+
+*******************************************************************************
+* RNG ISOLATION                                                               *
+* The Environment's Generator is used ONLY for hazard dynamics. Agents,       *
+* planners, the communication bus and the simulation engine must NEVER draw   *
+* from it (never call env.rng.random() etc.); they get their own Generators.  *
+* Reason: every method that is compared (A*, BFS, UCS, static routes,         *
+* independent A*, the coordinated planner) must see an IDENTICAL hazard       *
+* evolution for the same seed, however many random numbers the agents use.    *
+* If anything else drew from this Generator, two methods would silently face  *
+* different disasters and the comparison would be meaningless.                *
+*******************************************************************************
+The only method that draws from the Generator is step(). The one other
+legitimate use is scenario setup before the run, e.g. choosing where the hazard
+starts:  env.hazard_model.ignite_random(env.graph, n, env.rng).
+
+How agents see the world:
+  Planning code never reads env.graph.hazard / occupancy / congestion or
+  env.is_blocked directly. It reads them through a WorldView
+  (search/world_view.txt), the single hook between planning and the world.
+  PHASE 1: the view is TrueWorldView(env), which returns the TRUE state.
+  PHASE 3 WILL REPLACE IT WITH PARTIAL OBSERVATION (local perception radius,
+  noisy reports, beliefs) by passing a belief-based view instead; no planner
+  changes. The simulation engine, the metrics and the visualisation are not
+  planning: they keep using the Environment directly.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, RoadGraphError,
+            InvalidValueError), env/hazard.py (HazardModel);
+            numpy (third party); copy, math, statistics, dataclasses, numbers
+            (stdlib).
+USED BY:    tests/test_environment.py, search/world_view.py (TrueWorldView),
+            tests/test_world_view.py, tests/test_cost.py,
+            tests/test_algorithms.py, sim/engine.py, sim/scenario.py,
+            tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py.
+            Planned: Phase 2 space-time A* (traversal_time), evaluation
+            harness (copy).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constant:  TRAVERSAL_DECIMALS = 9
+  length / speed is rounded to 9 decimals before the ceiling is taken.
+
+--- class EdgeUnavailableError(RoadGraphError) -----------------------------------
+Raised by enter_edge when the road is blocked or full. It is a RoadGraphError
+but NOT a ValueError / InvalidValueError, so "the road is unavailable right now"
+can be caught separately from "the call was wrong". The message says which of
+the two it was ("is blocked" / "is full").
+
+--- class StepReport   (frozen dataclass) ----------------------------------------
+StepReport(time: int, newly_ignited: tuple[EdgeKey, ...],
+           newly_blocked: tuple[EdgeKey, ...])
+  time           the clock AFTER the step (the first step reports 1)
+  newly_ignited  roads whose hazard went from 0 to ignition_level in this
+                 step, sorted
+  newly_blocked  roads that were not blocked before this step and are blocked
+                 after it, sorted. A road is reported once, in the step in
+                 which it crosses block_threshold. With ignition_level >=
+                 block_threshold (earthquake) a road can be in both tuples.
+  Immutable; compared by value. Only changes made BY step() are reported: a
+  road blocked through hazard_model.ignite(...) between two steps appears in
+  no report.
+
+--- class Environment ------------------------------------------------------------
+Environment(graph: RoadGraph, hazard_model: HazardModel,
+            rng: numpy.random.Generator, speed: float | None = None)
+  inputs:  graph        - the true road graph. NOT copied: the environment
+                          takes ownership; keep using it only via env.graph.
+           hazard_model - hazard dynamics applied by step().
+           rng          - seeded Generator for hazard dynamics ONLY (see RNG
+                          ISOLATION). NOT copied: the environment takes
+                          ownership; do not draw from it anywhere else.
+           speed        - finite number > 0, length units per timestep.
+                          None = statistics.median of all road lengths (the
+                          mean of the two middle lengths for an even count).
+  raises:  InvalidValueError for a graph / hazard_model / rng of the wrong
+           type, a speed that is not a finite number > 0 (bool rejected), or
+           speed=None on a graph with no roads.
+  The clock starts at 0. Occupancy and hazard are taken as they are in graph.
+
+Methods that take an edge (u, v) accept the nodes in either order and raise
+UnknownNodeError / UnknownEdgeError (from env.graph) if the road does not exist.
+
+graph -> RoadGraph              (read-only property) the true graph
+hazard_model -> HazardModel     (read-only property)
+rng -> numpy.random.Generator   (read-only property) hazard dynamics ONLY
+time -> int                     (read-only property) current timestep, >= 0
+speed -> float                  (read-only property) > 0
+
+step() -> StepReport
+  Advances the hazards by one timestep (hazard_model.step with the
+  environment's Generator), then the clock, and reports what changed.
+  side effects: changes hazard levels; time += 1; advances the Generator.
+                Does not move agents or touch occupancy.
+
+traversal_time(u: NodeId, v: NodeId) -> int
+  max(1, ceil(round(length / speed, 9))): timesteps to cross the road, >= 1.
+  The rounding guards against float error (0.30000000000000004 / 0.1 is
+  3.0000000000000004 and must give 3, not 4). Constant for a given road: it
+  depends on neither hazard nor congestion (those go into the cost function).
+  side effects: none.
+
+is_blocked(u: NodeId, v: NodeId) -> bool
+  True iff hazard(u, v) >= hazard_model.params.block_threshold.
+
+can_enter(u: NodeId, v: NodeId) -> bool
+  True iff the road is not blocked AND occupancy < capacity.
+
+enter_edge(u: NodeId, v: NodeId) -> None
+  Puts one agent on the road: occupancy += 1.
+  raises:  EdgeUnavailableError if the road is blocked or full (occupancy is
+           left unchanged).
+  side effects: changes occupancy. The caller keeps track of WHICH agent is on
+  the road and for how long; the environment only counts.
+
+leave_edge(u: NodeId, v: NodeId) -> None
+  Takes one agent off the road: occupancy -= 1. Allowed on a blocked road.
+  raises:  InvalidValueError if the occupancy is already 0.
+  side effects: changes occupancy.
+
+reset_occupancy() -> None
+  Sets the occupancy of every road to 0 (e.g. before re-running a scenario).
+
+copy() -> Environment
+  Independent deep copy: graph (hazard and occupancy included), hazard
+  parameters, clock, speed, AND an independent copy of the Generator's state.
+  The copy and the original never affect each other, and stepping both the
+  same number of times produces exactly the same hazard evolution. This is how
+  every baseline is run on an identical scenario: build and ignite ONE
+  environment, then give each method its own env.copy().
+  The copied graph keeps the node, edge and neighbour order of the original
+  (RoadGraph.copy(), env/graph.txt), so the planners break ties the same way on
+  every copy: a run on env.copy() equals the run on env itself (tested in
+  tests/test_scenario.py).
+  side effects: none on the original (its Generator is not advanced).
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+import numpy as np
+from env.environment import Environment
+from env.graph import load_map
+from env.hazard import HazardModel, HazardParams, HazardType
+
+env = Environment(load_map("maps/campus.json"),
+                  HazardModel(HazardParams.for_type(HazardType.FIRE)),
+                  np.random.default_rng(42))
+env.hazard_model.ignite_random(env.graph, 1, env.rng)   # scenario setup
+scenario_for_bfs, scenario_for_astar = env.copy(), env.copy()
+
+if env.can_enter("admin", "auditorium"):
+    env.enter_edge("admin", "auditorium")               # agent starts crossing
+    arrives_in = env.traversal_time("admin", "auditorium")
+report = env.step()            # StepReport(time=1, newly_ignited=..., newly_blocked=...)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The leave/enter ordering within a timestep and the hazard-vs-movement
+  ordering are decided by the simulation engine, not here (see the top of
+  this file). Code that calls enter_edge / leave_edge / step directly must
+  keep that order itself.
+- The environment counts agents per road; it does not know which agent is
+  where or how far along a road it is. The simulation engine tracks that.
+- Nothing stops code from changing env.graph directly (set_occupancy,
+  set_hazard) or from drawing from env.rng. Both bypass the rules above; the
+  rules are a convention enforced by review and by the tests, not by the type
+  system.
+- One uniform speed for all agents; mobility classes are a priority only
+  (methodology section 11).
+- Default speed uses the median road length, so on maps with very uneven road
+  lengths a long road takes several timesteps and a short one still takes 1.
+- traversal_time ignores congestion: a crowded road is not slower, it is only
+  more expensive in the cost function and refuses entry when full.
+- copy() rebuilds a plain HazardModel from the parameters; a future subclass
+  of HazardModel would need copy() to be extended.
+- No partial observation: env.graph is the truth, and TrueWorldView hands it
+  to the planners unfiltered (replaced by a belief view in Phase 3).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: Environment (step, traversal_time,
+                     is_blocked, can_enter, enter_edge, leave_edge,
+                     reset_occupancy, copy), StepReport, EdgeUnavailableError.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): "How agents see the
+                     world" now points to the WorldView hook
+                     (search/world_view.txt) instead of the "future
+                     risk-provider hook"; USED BY updated. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): the open item on the
+                     order within a timestep is replaced by the order the
+                     simulation engine implements (DD-012); USED BY updated.
+                     No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6): copy() now also keeps
+                     the neighbour order, because RoadGraph.copy() does (OI-003
+                     resolved, DD-023); "visualisation" removed from the planned
+                     users (it reads snapshots, not the Environment). No code
+                     change in this file.

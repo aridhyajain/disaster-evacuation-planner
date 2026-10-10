@@ -1,0 +1,69 @@
+FILE:   tests/test_agent_base.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for agents/base.py: AgentStatus, Observation, the actions (Action,
+Wait, Move) and the abstract Agent base class.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_agent_base.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py, env/graph.py; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  class FreeView    WorldView in which every road is empty, safe and open.
+  class EchoAgent   smallest concrete Agent: stores its observations, always
+                    returns Wait().
+
+Tests - status, observation, actions
+  test_agent_status_members                 exactly AT_NODE, ON_EDGE, ARRIVED,
+                                            STRANDED
+  test_observation_is_a_frozen_value        fields time / node, value equality
+  test_observation_can_be_extended_with_default_fields
+                                            a subclass with two defaulted
+                                            fields (what Phase 3 will add) is
+                                            built and read like a Phase 1
+                                            observation
+  test_actions_are_frozen_values            Wait / Move are Actions, compared
+                                            by value, immutable, hashable
+
+Tests - Agent
+  test_agent_is_abstract                    Agent, and a subclass without
+                                            act(), cannot be instantiated
+  test_agent_initial_attributes             id, node, AT_NODE, mobility class,
+                                            view, counters at 0, repr
+  test_agents_do_not_share_counter_dictionaries
+  test_sensor_decision_actuator_cycle       perceive -> decide -> act
+  test_invalid_agent_id                     negative, float, bool, str, None
+  test_invalid_node                         empty, None, int
+  test_view_must_be_a_world_view
+  test_invalid_mobility_class               2, -1, 0.5, bool, None
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_agent_base.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The base class has no behaviour of its own, so these tests cover the data
+  types and the constructor checks only. The cycle as the engine drives it is
+  tested in tests/test_engine.py.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6 (consistency pass, rule b): one-line
+                     docstrings added to the helper functions and stub-class
+                     methods that had none. No test changed.

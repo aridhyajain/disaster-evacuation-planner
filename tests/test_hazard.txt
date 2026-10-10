@@ -1,0 +1,135 @@
+FILE:   tests/test_hazard.py
+PHASE:  1 (step 2 - hazard spread, movement rules and the Environment)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for env/hazard.py: HazardParams validation and presets, and every
+rule of HazardModel (growth, ignition, synchronous update, reproducibility,
+ignite / ignite_random / clear, blocking).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_hazard.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/hazard.py, env/graph.py, env/map_generator.py; numpy; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  params(**overrides) -> HazardParams
+      Deterministic defaults (spread_prob 1.0, ignition_level 0.2,
+      growth_rate 0.1, block_threshold 0.7) with overrides.
+  path_graph(roads=5) -> RoadGraph
+      A straight line n0 - n1 - ... - n{roads}; the last node is the shelter.
+  path_edge(i) -> EdgeKey          key of the i-th road of path_graph
+  grid(seed=0) -> RoadGraph        6x6 generated grid (60 roads)
+  reordered(graph) -> RoadGraph    same map, nodes and roads inserted in
+                                   reverse order with u/v swapped
+  levels(graph) -> dict            hazard level of every road
+  hazardous(graph) -> set          roads with hazard > 0
+  adjacent_edges(graph, key)       roads sharing a node with key
+  edge_rings(graph, sources)       road-to-road hop distance from the sources
+  history(graph, model, seed, steps)
+      Ignites one random road, runs the steps, returns the levels after each.
+
+Tests - HazardParams / HazardType
+  test_hazard_type_members                  FIRE, FLOOD, EARTHQUAKE exist
+  test_params_accept_the_ends_of_each_range 0 / 1 where allowed, ints too
+  test_params_reject_out_of_range_values    below/above range, nan, inf, str,
+                                            bool, None -> InvalidValueError
+  test_params_are_frozen                    assignment raises
+  test_presets_are_within_valid_ranges      every for_type preset is valid
+  test_presets_match_the_intended_character fire > flood in spread, ignition
+                                            and growth; earthquake: spread 0,
+                                            ignition 1.0
+  test_for_type_rejects_non_hazard_types    "fire", None, 1 -> error
+  test_model_requires_hazard_params         HazardModel(dict) -> error
+
+Tests - growth
+  test_growth_rises_by_growth_rate_and_is_clipped_at_one   0.3, 0.7, 1.0, 1.0
+  test_growth_rate_zero_keeps_levels_constant              no rounding drift
+  test_edges_hazardous_in_the_map_file_grow_and_spread     hazard given to
+                                            add_edge behaves like an ignition
+  test_growth_does_not_accumulate_float_error  0.7 + 0.1 reaches threshold 0.8
+  test_hazard_never_decreases_without_clear    monotone over 40 FIRE steps,
+                                            always within [0, 1]
+
+Tests - spread
+  test_spread_prob_zero_never_spreads       20 steps, nothing new
+  test_spread_prob_one_advances_exactly_one_ring_per_step_on_a_path
+  test_spread_prob_one_advances_exactly_one_ring_per_step_on_a_grid
+                                            hazardous set after t steps ==
+                                            roads within t rings of the sources
+  test_spread_only_reaches_edges_sharing_a_node_with_a_hazardous_edge
+                                            every ignition had a neighbour that
+                                            was hazardous BEFORE the step
+  test_step_returns_sorted_canonical_keys
+  test_newly_ignited_edges_do_not_grow_in_the_same_step
+  test_ignition_probability_uses_the_number_of_hazardous_neighbours
+                                            star graph, 60 seeds: outcome
+                                            equals draw < 1 - (1 - p)^k for the
+                                            candidates in sorted order, a road
+                                            with k = 0 never ignites, and the
+                                            rng ends in the state left by one
+                                            rng.random(n) call
+  test_update_is_synchronous_and_independent_of_edge_order
+                                            grid vs reordered grid, same seed
+                                            -> identical 25-step history
+  test_one_step_never_chains_through_edges_ignited_in_that_step
+                                            spread_prob 1 on a path burns one
+                                            road per step in either edge order
+
+Tests - reproducibility and statelessness
+  test_same_seed_gives_identical_hazard_history
+  test_different_seeds_give_different_hazard_histories
+  test_model_holds_no_per_graph_state       one model driving two graphs
+                                            interleaved; vars(model) is only
+                                            the params
+  test_step_and_ignite_random_require_a_generator
+                                            None, int seed, RandomState -> error
+
+Tests - ignite / ignite_random / clear
+  test_ignite_uses_ignition_level_by_default_and_never_lowers
+  test_ignite_rejects_invalid_levels
+  test_ignite_with_an_unknown_edge_changes_nothing
+  test_ignite_random_picks_distinct_hazard_free_edges
+  test_ignite_random_is_reproducible_and_seed_dependent
+  test_ignite_random_validation             too many, negative, float, bool,
+                                            str; n = 0; only hazard-free roads
+                                            count as available
+  test_clear_resets_hazard_and_the_edge_can_reignite
+
+Tests - blocking
+  test_block_threshold                      below / exactly at / above the
+                                            threshold; blocked_edges sorted
+  test_edge_becomes_blocked_once_growth_reaches_the_threshold
+  test_earthquake_blocks_instantly_and_does_not_spread
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_hazard.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The ignition probability is checked exactly against the Generator's draws,
+  not statistically, so the test is tied to "one rng.random(n) call over the
+  candidates in sorted edge_key order". Changing the draw order breaks it (and
+  changes every hazard history, so it should break).
+- "Different seeds -> different history" is checked for one pair of seeds
+  (5 and 6).
+- The preset tests check ranges and the fire/flood/earthquake ordering, not the
+  exact numbers, so the presets can be re-tuned without editing the tests.
+- Whether a preset spreads "plausibly" on the sample maps is not asserted here;
+  see the table in env/hazard.txt.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

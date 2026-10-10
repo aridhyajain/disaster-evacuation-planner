@@ -1,0 +1,178 @@
+# AGENTS.md — Multi-Agent Disaster Evacuation Planner
+
+Python 3 university AI project. Full design: `docs/methodology.pdf`. Built sequentially in three phases
+(the same split as the phase table in `README.md`):
+
+- Phase 1 (Aridhya): environment, cost function, BFS/UCS/A*, agents, simulation engine, metrics,
+  visualisation.
+- Phase 2 (Ratul): space-time A*, reservation table, priority ordering, shelter agent, replanning,
+  static-route and independent-A* baselines, evaluation harness.
+- Phase 3 (Tarun): Bayesian network, likelihood weighting, responders, communication, belief-based world
+  view, full experiments.
+
+These rules apply to all AI coding tools and developers working in this repository.
+
+## Python environment
+
+Always use the project virtual environment. Never install packages globally.
+
+- Windows: `venv/Scripts/python.exe`
+- Mac/Linux: `venv/bin/python`
+
+Run tests with `<that python> -m pytest`, e.g. `venv/Scripts/python.exe -m pytest` on Windows.
+
+## Project rules
+
+### a) Documentation rule
+Every `.py` file (except empty `__init__.py`) must have a `.txt` file with the same name in the same folder
+(e.g. `env/graph.py` -> `env/graph.txt`). Create it in the same step as the `.py` file, and update it
+whenever the `.py` file changes. Template:
+
+```
+FILE / PHASE / AUTHOR
+PURPOSE
+DEPENDS ON (files this imports) / USED BY (files that import this)
+CLASSES AND FUNCTIONS - for each: signature, description, inputs (name, type, meaning, valid range),
+    output (type, meaning), raises, side effects
+EXAMPLE USAGE (3-5 lines)
+LIMITATIONS / KNOWN ISSUES
+CHANGELOG (date, author, change)
+```
+
+### b) Type hints and docstrings
+All public functions and classes have type hints and docstrings.
+
+### c) Reproducible randomness
+All randomness goes through a `numpy.random.Generator` passed in explicitly (seeded). Never use the global
+random state (`random`, `np.random.seed`, `np.random.rand`, ...), so every run is reproducible.
+Enforced by `tests/test_rules.py`.
+
+### d) No global mutable state
+No module-level mutable state; pass state explicitly. Enforced by `tests/test_rules.py` (module-level
+lists, dicts and sets; ALL_CAPS constants are exempt).
+
+### e) Tests
+Every module gets pytest tests in `tests/`. Run the full test suite before every commit.
+
+### f) Dependencies
+Any new dependency must be added to `requirements.txt`.
+
+### g) Interface freeze after Phase 1
+Once Phase 1 is merged, its public interfaces (planner signature, Agent base class, environment step API,
+world-view hook) are fixed. Any change must be recorded in `HANDOFF.md` and in the affected `.txt` docs.
+
+### h) Phase handoff
+Each phase ends with a `HANDOFF.md` section: what works, how to run it, interfaces, known issues.
+
+### i) No git commands
+AI tools must not run git commands (add, commit, push, branch, checkout, merge) unless the developer
+explicitly asks. The developer handles git.
+
+### j) Design decisions log
+Any design decision that affects later phases must be logged in `docs/design_decisions.md`.
+
+## Frozen interfaces
+
+Details live in the per-file `.txt` docs; do not duplicate them here.
+
+- `RoadGraph` API (nodes, edges, hazard, occupancy, congestion, copy, map loading/saving): see `env/graph.txt`.
+  `copy()` preserves node, edge and neighbour order exactly (DD-023), so a run on a copied graph or a
+  copied `Environment` is the same run as on the original.
+- Use `edge_key(u, v)` for any dictionary keyed by road (reservation tables, belief dictionaries).
+  Never use a raw `(u, v)` tuple.
+- Roads are undirected: `(u, v)` and `(v, u)` are the same road; capacity and occupancy are shared by both
+  directions.
+- Map files must satisfy edge `length >= Euclidean distance` between the endpoints, which keeps the A*
+  heuristic admissible and consistent. See the validation list in `env/graph.txt`.
+- Edge capacity is the maximum number of agents on the road at the same time, and it is a hard limit.
+- Hazard model (`HazardModel`, `HazardParams`): see `env/hazard.txt`. The hazard level lives only in the
+  `RoadGraph`.
+- `Environment` (true state, clock, `step()`, traversal time, enter/leave rules, `copy()`): see
+  `env/environment.txt`. Its random Generator is for hazard dynamics only; agents, planners and the
+  simulation engine must never draw from it.
+- `WorldView` (protocol: `risk(u, v)`, `congestion(u, v)`, `is_blocked(u, v)`) and `TrueWorldView`: see
+  `search/world_view.txt`. This is the single place where planning reads the world. Search and cost code
+  must never read hazard, occupancy or congestion from the graph or the environment directly; Phase 3
+  swaps in a belief-based view without touching search code.
+- `CostParams` (`alpha`, `beta`, both >= 0) and `edge_cost` / `path_cost` / `path_length`: see
+  `search/cost.txt`. `edge_cost >= length` always; a view value outside [0, 1] raises, it is not clamped.
+- Shared search signature `fn(graph, start, goals, view, params) -> SearchResult` for `bfs`, `ucs` and
+  `astar`, the `SearchResult` type (`path`, `cost`, `nodes_expanded`, `goal`) and the definition of
+  `nodes_expanded`: see `search/algorithms.txt`. Blocked roads are unusable in planning. Any new planner
+  (including Phase 2's space-time A*) reuses `edge_cost` and `WorldView` and returns a `SearchResult`.
+- `Agent` base class (`agent_id`, `node`, `status`, `mobility_class`, `view`, the planning counters; the
+  cycle `perceive(obs)` -> `decide()` -> `act()`), `AgentStatus`, `Observation` and the action types
+  `Action` / `Wait` / `Move`: see `agents/base.txt`. Extend by adding: new `Observation` fields need
+  defaults, new actions are new `Action` subclasses. An agent never changes the world; it returns an
+  action and the engine carries it out.
+- `EvacueeAgent` (planner, goals, `replan`, `retry_interval`, `needs_replan()` reasons, `ReplanRecord`):
+  see `agents/evacuee.txt`. Its `RoadGraph` reference is for static topology and road lengths only;
+  hazard, congestion and blocked roads come only from its `WorldView`. `planner=astar, replan=True` is
+  the independent-A* baseline, `replan=False` the static-route baseline.
+- `Simulation` (`step()`, `run(record_trace)`, `result()`, `done`, `trace`, `snapshot()`, `order_key`),
+  `SimConfig` (`max_steps`, `cutoff`, labels `seed` / `planner`), `StepSummary`, `StepSnapshot` and the
+  order of one timestep (arrivals, decide, act / move, exposure and metrics, hazards): see
+  `sim/engine.txt`. The timestep order, the occupancy timesteps of a crossing and the evacuation-time
+  definition are frozen (DD-012, DD-013).
+- `build_scenario`, `spawn_agents` and `scenario_rngs` (one seed, split with `SeedSequence(seed).spawn(2)`
+  into a hazard stream and an agent stream): see `sim/scenario.txt`.
+- `RunResult` (field names and their definitions, `to_dict()`) and `MetricsCollector`: see
+  `eval/metrics.txt`.
+- Command-line entry point `python -m sim.run` (options, exit codes, the summary) and `main(argv) -> int`,
+  `resolve_map_path`: see `sim/run.txt`. Its numbers equal `build_scenario("maps/<name>.json", ...)`
+  (and `build_scenario` of the loaded graph: OI-003 is resolved). An interactive window opens only with
+  `--animate`.
+- Visualisation `draw_frame`, `animate`, `save_gif`, `save_frame_png` over a `StepSnapshot` trace: see
+  `viz/animate.txt`. The module never imports pyplot and never calls `show()`; the colour vocabulary is
+  DD-018. New agent kinds or hazard views need new markers there, not new meanings for existing colours.
+- Comparison `python -m eval.quick_compare` and `compare()` -> `ComparisonRow` / `Stat`, the methods
+  (`bfs`, `ucs`, `astar`, `static`), the ten columns and the seed convention (seeds `0 .. N-1`): see
+  `eval/quick_compare.txt`. It is the seed of the Phase 2 harness (DD-019); extend it, keep the column
+  meanings (DD-020: `replans` excludes the `no_plan` retries; DD-021: do not rank by `peak_congestion`).
+- Sample maps `tiny`, `campus`, `city_grid` and the two stress maps on the `city_grid` layout (DD-024):
+  `city_grid_tight` (3 shelters of capacity 35 = 105 places: 100 agents fit, but not in the nearest
+  shelters) and `city_grid_overfull` (3 x 30 = 90 places: 100 agents cannot all fit). See `README.md` and
+  `env/map_generator.txt`.
+
+## Current status
+
+- Phase 1 (Aridhya): **complete; handed over in `HANDOFF.md`. Its interfaces are frozen (rule g).**
+  - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model, the
+    `Environment` (hazard spread, movement and congestion rules), the world-view hook, the cost function
+    and BFS/UCS/A* (`search/`), the Agent base class and the evacuee agent (`agents/`), the simulation
+    engine and the scenario builder (`sim/`), and the metrics (`eval/metrics`). Everything runs headless:
+    `build_scenario(...).run()` returns a `RunResult`. Step 5 added the visualisation (`viz/animate`:
+    frames, animation, GIF, PNG), the command-line entry point (`python -m sim.run`), the multi-seed
+    comparison (`python -m eval.quick_compare`) and the first stress map. Step 6 fixed OI-003
+    (`RoadGraph.copy()` keeps the neighbour order, DD-023), split the stress map into `city_grid_tight`
+    and `city_grid_overfull` (DD-024), added `--gif-step`, the rules test (`tests/test_rules.py`) and
+    `HANDOFF.md`. How to run all of it: `README.md`.
+  - Still open: OI-002 (shelter admission, for Phase 2) and OI-004 (`save_map` -> `load_map` can change
+    the neighbour order of a hand-written map; documented, not fixed). See `docs/design_decisions.md`.
+- Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
+  table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
+  and the evaluation harness. The two baselines already exist as settings of the Phase 1 agent
+  (`replan=False`; `planner="astar"` with `replan=True`), so Phase 2 only has to run them in the harness.
+  Open item OI-002 (shelter admission) is waiting for this phase.
+- Phase 3 (Tarun): not started. Bayesian network, likelihood weighting, responders, communication, the
+  belief-based world view and the full experiments.
+
+## Architecture summary (methodology section 9)
+
+Layered design, top to bottom:
+
+1. **Simulation Engine** (`sim/`) — discrete timestep loop and scheduler; drives everything below.
+2. **Environment Layer** (`env/`) — road graph G = (V, E) with length, capacity and hazard per edge; hazard
+   spread model; congestion state recomputed from agent occupancy.
+   **Agent Layer** (`agents/`) — evacuee (model-based goal agent with belief over road passability), shelter /
+   coordinator, and emergency responder agents.
+3. **Reasoning Layer** (`search/`, `coordination/`, `uncertainty/`) — A* and space-time A*, reservation table,
+   Bayesian belief network (likelihood weighting) producing `risk(e)` (delivered to the planners through
+   a `WorldView`), and the replanning trigger.
+4. **Communication Bus** (`comms/`) — local-radius broadcast with message loss; agents merge incoming
+   evidence into their beliefs.
+5. **Visualisation & Metrics Collection** (`viz/`, `eval/`) — live plots and metrics, plus the baseline
+   comparison harness (static routes, BFS, UCS, independent A*).
+
+Cost function: `cost(e) = d(e) * (1 + alpha * congestion(e)) * (1 + beta * risk(e))`; heuristic is Euclidean
+distance to the nearest goal of the search, by default the nearest shelter (admissible and consistent).

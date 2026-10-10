@@ -1,0 +1,149 @@
+FILE:   search/world_view.py
+PHASE:  1 (step 3 - cost function, world-view hook, BFS / UCS / A*)
+AUTHOR: Aridhya
+
+================================================================================
+THE HOOK   (read this first)
+================================================================================
+THIS IS THE SINGLE PLACE WHERE PLANNING READS THE WORLD.
+
+The cost function (search/cost.py) and every search algorithm
+(search/algorithms.py, and Phase 2's space-time A*) learn about risk,
+congestion and blocked roads ONLY through a WorldView object that is passed to
+them. They never call graph.hazard, graph.occupancy, graph.congestion or
+env.is_blocked themselves.
+
+  What search code may read from the RoadGraph:   topology and geometry only -
+      neighbors, has_node, shelters, length, euclidean.
+  What search code must get from the WorldView:   risk, congestion, is_blocked.
+
+Phase 1 uses TrueWorldView (ground truth). In PHASE 3 Tarun will provide a
+BeliefWorldView:
+      risk(u, v)       = posterior P(road blocked)
+      is_blocked(u, v) = posterior above a threshold
+      congestion(u, v) = the agent's estimate of the congestion
+and pass it instead of TrueWorldView. NO SEARCH CODE CHANGES: the belief view
+is a new class with the same three methods. tests/test_algorithms.py enforces
+this with a stub view that disagrees with the graph state (the stub wins) and
+with a graph that fails the test if its hazard / occupancy / congestion /
+capacity is read by the search.
+
+================================================================================
+PURPOSE
+================================================================================
+Defines the WorldView protocol (what a planner is allowed to know about the
+roads) and TrueWorldView, the implementation that reads the true state of an
+Environment.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/environment.py (Environment), env/graph.py (InvalidValueError,
+            NodeId); typing (stdlib).
+USED BY:    search/cost.py, search/algorithms.py, agents/base.py (every
+            agent holds a view), agents/evacuee.py, sim/scenario.py (one
+            TrueWorldView per agent), tests/test_world_view.py,
+            tests/test_cost.py, tests/test_algorithms.py,
+            tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py.
+            (tests/test_agent_base.py and tests/test_evacuee.py do not import
+            this module: they define their own stub views, which is exactly
+            what the protocol allows.)
+            Planned: Phase 2 space-time A*, Phase 3 BeliefWorldView
+            (uncertainty/).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class WorldView(typing.Protocol)   (runtime checkable) -----------------------
+A structural type: ANY object with the three methods below is a WorldView. No
+base class is needed (inheriting from WorldView is allowed but not required).
+isinstance(obj, WorldView) is True iff obj has all three methods; it checks
+that the methods exist, not their signatures or return values. A RoadGraph and
+an Environment are NOT WorldViews, so neither can be passed by mistake.
+
+Every method takes the two end nodes of a road, in either order, and must be a
+pure read: no side effects, same answer for (u, v) and (v, u).
+
+risk(u: NodeId, v: NodeId) -> float
+  risk(e) of the cost function.
+  output:  number in [0, 1]. 0 = safe, 1 = certainly impassable.
+congestion(u: NodeId, v: NodeId) -> float
+  congestion(e) of the cost function.
+  output:  number in [0, 1]. 0 = empty road, 1 = full.
+is_blocked(u: NodeId, v: NodeId) -> bool
+  True if the planner must treat the road as unusable (the searches then skip
+  it entirely, see search/algorithms.txt).
+
+Contract for implementations:
+  * risk and congestion MUST be in [0, 1]. edge_cost raises InvalidValueError
+    for anything else (nan, negative, > 1, bool, non-number); nothing is
+    clamped.
+  * The values should not change during one search call (the searches read a
+    road more than once).
+  * For a road that does not exist, raise UnknownNodeError / UnknownEdgeError
+    (env.graph) or return any valid value; the searches only ask about roads
+    that exist.
+
+--- class TrueWorldView ----------------------------------------------------------
+TrueWorldView(env: Environment)
+  Ground truth: the view of an agent that knows everything.
+  inputs:  env - the Environment to read. Kept by reference (NOT copied).
+  raises:  InvalidValueError if env is not an Environment.
+
+  risk(u, v) -> float        env.graph.hazard(u, v), the true hazard level
+  congestion(u, v) -> float  env.graph.congestion(u, v) = min(1, occupancy /
+                             capacity)
+  is_blocked(u, v) -> bool   env.is_blocked(u, v): hazard >= block_threshold
+
+  All three raise UnknownNodeError / UnknownEdgeError for a road that does not
+  exist.
+  side effects: none. The view never changes the environment and never draws
+  from its random Generator (RNG isolation, env/environment.txt).
+
+  LIVE, NOT A SNAPSHOT: every call reads the environment as it is at that
+  moment. One TrueWorldView stays valid for the whole run; after env.step() or
+  enter_edge / leave_edge it returns the new values. To plan against a frozen
+  state, build the view on env.copy().
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from search.algorithms import astar
+from search.cost import CostParams
+from search.world_view import TrueWorldView
+
+view = TrueWorldView(env)                      # env: an Environment
+result = astar(env.graph, "library_exit", None, view, CostParams())
+if view.is_blocked("admin", "auditorium"): ...
+
+# Phase 3: same search call, different view
+#   result = astar(env.graph, start, None, BeliefWorldView(agent_beliefs), params)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- TrueWorldView is omniscient: it sees the hazard and occupancy of every road,
+  however far away. Partial observation arrives with Phase 3's belief view.
+- is_blocked is about hazard only. A road that is FULL (occupancy = capacity)
+  is not blocked: it has congestion 1.0, costs (1 + alpha) times more, and the
+  environment refuses entry until someone leaves. Planning around full roads
+  over time is Phase 2's reservation table.
+- The view describes the world NOW. It has no notion of time, so a planner
+  cannot ask what a road will look like when the agent gets there (hazard
+  spread, future congestion). Phase 2 adds time through reservations, not
+  through this protocol.
+- The protocol check (isinstance) only verifies that the three methods exist.
+  A view with a wrong signature fails when it is first called.
+- A view that is not symmetric in (u, v), or that changes during a search,
+  breaks the optimality guarantees of UCS and A*; nothing checks for this.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: WorldView protocol, TrueWorldView.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     agents and the scenario builder. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     corrected (tests/test_evacuee.py uses a stub view and does
+                     not import this module). No behaviour change.

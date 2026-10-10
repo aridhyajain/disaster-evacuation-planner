@@ -1,0 +1,280 @@
+FILE:   sim/engine.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+ONE TIMESTEP   (read this first; this resolves open item OI-001, see DD-012)
+================================================================================
+The clock is Environment.time. It starts at 0. Simulation.step() simulates the
+timestep of the current clock value t in FIVE PHASES, always in this order:
+
+  1. ARRIVALS    Every ON_EDGE agent has one timestep less to go. Those that
+                 reach 0 leave their road (env.leave_edge) and stand at the
+                 far node. If that node is a shelter the agent is ARRIVED and
+                 its arrival (time t, shelter) is recorded; otherwise AT_NODE.
+  2. DECIDE      For every AT_NODE or STRANDED agent, in acting order:
+                 perceive(Observation(t, node)), then decide().
+                 ALL agents decide before ANY agent moves, so everybody plans
+                 against the same state of the world.
+  3. ACT / MOVE  For every agent that is now AT_NODE, in acting order: act().
+                   Move(target): if env.can_enter(node, target) the agent
+                     enters the road (env.enter_edge), becomes ON_EDGE and
+                     has env.traversal_time(node, target) timesteps to go.
+                     If the road is FULL or BLOCKED the agent stays at its
+                     node: one WAIT STEP for that agent.
+                   Wait(): the agent stays at its node: also one wait step.
+  4. EXPOSURE    Every ON_EDGE agent (those that entered in this timestep
+     / METRICS   included) adds the CURRENT hazard level of its road to its
+                 cumulative exposure. Then the metrics record the timestep
+                 (road congestion, waiting agents), the invariants are checked
+                 and, if record_trace is on, a StepSnapshot is stored.
+  5. HAZARDS     env.step(): the hazard spreads and grows, the clock becomes
+                 t + 1. Roads that become blocked here are seen by the agents
+                 from the NEXT timestep.
+
+CONSEQUENCES (all tested in tests/test_engine.py)
+  * LEAVE BEFORE ENTER. All leave_edge calls of a timestep happen before any
+    enter_edge call, so capacity freed in phase 1 is usable in phase 3 of the
+    SAME timestep, and a full road still lets a steady stream through.
+  * An agent that reaches a node in phase 1 may enter its next road in phase 3
+    of the same timestep: it never loses a timestep at an intersection.
+  * WHICH TIMESTEPS AN AGENT IS ON A ROAD. An agent that enters a road at
+    clock t with traversal time T counts toward its occupancy in the
+    timesteps t, t+1, ..., t+T-1 (T timesteps) and stands at the far node at
+    clock t+T. Phase 2's reservation table must reserve exactly those
+    timesteps: (road, t) ... (road, t+T-1).
+  * Order matters only in phase 3, and only between agents that want the same
+    nearly full road in the same timestep: the earlier one in acting order
+    gets the slot.
+  * BLOCKED WHILE ON THE ROAD. An agent that is already on a road when it
+    becomes blocked is NOT removed and does not turn back: it finishes the
+    crossing in the normal time and accumulates the (rising) hazard as
+    exposure on the way. Nobody can ENTER a blocked road.
+
+TIME ACCOUNTING
+  * An agent's EVACUATION TIME is the clock value of the timestep in which it
+    became ARRIVED (phase 1), i.e. the clock at the START of that timestep.
+    An agent that spawns at clock 0 and never waits has an evacuation time
+    equal to the sum of the traversal times of its roads: it enters the first
+    road in timestep 0, and each crossing of T timesteps moves the clock by T.
+  * An agent that starts on a shelter node is ARRIVED at construction with
+    evacuation time 0.
+  * steps_run is the number of timesteps simulated. When everybody arrives,
+    steps_run = worst evacuation time + 1, because the timestep in which the
+    last agent arrives is simulated in full.
+  * The run stops when the clock reaches max_steps, so the timesteps 0 ..
+    max_steps-1 are simulated and the latest possible evacuation time is
+    max_steps-1. An agent whose crossing would end exactly at clock max_steps
+    is still ON_EDGE when the run stops and does not count as arrived.
+  * CUTOFF. SimConfig.cutoff only feeds the metric "evacuated before cutoff"
+    (evacuation time <= cutoff, eval/metrics.txt). Nothing happens to the
+    agents at the cutoff: they are not removed and keep moving.
+
+WHAT IS A WAIT STEP
+  One agent-timestep in which an AT_NODE agent called act() and did not get
+  onto a road: its Move was refused (road full or blocked) or it returned
+  Wait (in Phase 1 that is the static agent standing at a blocked road).
+  STRANDED agents are not waiting in this sense (they have no road to wait
+  for) and ON_EDGE agents are travelling.
+
+SHELTERS (Phase 1): a shelter accepts everybody. Arriving at ANY shelter node
+ends the journey; loads are only counted (eval/metrics.txt). Phase 2 will
+enforce admission.
+
+RANDOMNESS: the engine draws no random numbers. The only thing that advances
+env.rng is the env.step() of phase 5.
+
+================================================================================
+PURPOSE
+================================================================================
+The discrete timestep loop that drives everything: it owns the Environment and
+the agents during a run, moves the agents, enforces the movement rules through
+the Environment, feeds the MetricsCollector and records the trace for the
+visualiser.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py (Agent, AgentStatus, Move, Wait, Observation),
+            env/environment.py (Environment, StepReport), env/graph.py
+            (EdgeKey, NodeId, NodeType, InvalidValueError, edge_key),
+            eval/metrics.py (MetricsCollector, RunResult);
+            collections.abc, dataclasses, typing (stdlib).
+USED BY:    sim/scenario.py, tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py.
+            viz/animate.py (StepSnapshot, AgentSnapshot; draws the trace),
+            sim/run.py (StepSnapshot; the Simulation itself comes from
+            build_scenario), tests/test_animate.py.
+            Planned: Phase 2 evaluation harness.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- Errors -------------------------------------------------------------------------
+SimulationError(Exception)              base class; raised by step() when the
+                                        simulation is already done
+InvalidActionError(SimulationError)     an agent returned an unknown action
+                                        type, or a Move to a node that is not
+                                        joined to its node by a road (a bug in
+                                        the agent)
+SimulationInvariantError(SimulationError)
+                                        an invariant check failed (a bug in
+                                        the engine or the environment)
+Bad constructor arguments raise env.graph.InvalidValueError.
+
+--- class SimConfig   (frozen dataclass) -------------------------------------------
+SimConfig(max_steps: int = 300, cutoff: int | None = None,
+          seed: int | None = None, planner: str | None = None)
+  max_steps  int >= 1. The run stops when the clock reaches it.
+  cutoff     int >= 0 or None; None means max_steps. Metric only (see above).
+  seed       LABEL copied into RunResult.seed. Does not affect the run.
+  planner    LABEL copied into RunResult.planner. Does not affect the run.
+             (build_scenario fills in both labels.)
+  effective_cutoff -> int   (property) cutoff, or max_steps if cutoff is None
+  raises:  InvalidValueError for a wrong type or range (bools rejected).
+
+--- class StepSummary   (frozen dataclass) -----------------------------------------
+Returned by step().
+  time: int                    the clock of the timestep (phases 1 to 4)
+  arrived: tuple[int, ...]     ids that reached a shelter in phase 1, ascending
+  entered: tuple[int, ...]     ids that entered a road, in acting order
+  waiting: tuple[int, ...]     ids with a wait step, in acting order
+  stranded: tuple[int, ...]    ids that are STRANDED after phase 2, ascending
+  hazard_report: StepReport    what env.step() reported (its time is time + 1)
+
+--- class AgentSnapshot   (frozen dataclass) ---------------------------------------
+AgentSnapshot(agent_id: int, status: AgentStatus, node: NodeId,
+              edge: tuple[NodeId, NodeId] | None = None,
+              progress: float | None = None)
+  node      the node the agent is at; while ON_EDGE, the node it left
+  edge      (origin, target) in the DIRECTION OF TRAVEL while ON_EDGE (not the
+            sorted edge_key); None otherwise
+  progress  while ON_EDGE: fraction of the crossing already done, in [0, 1):
+            0.0 in the timestep the road was entered, then k / T after k more
+            timesteps; None otherwise
+
+--- class StepSnapshot   (frozen dataclass) ----------------------------------------
+StepSnapshot(time, agents, hazards, blocked)
+  time: int
+  agents: tuple[AgentSnapshot, ...]            one per agent, ascending id
+  hazards: tuple[tuple[EdgeKey, float], ...]   every road with hazard > 0 and
+                                               its level, sorted by edge_key
+  blocked: tuple[EdgeKey, ...]                 the blocked roads, sorted
+  In the trace a snapshot is taken at the end of phase 4: the agents AFTER
+  they moved in timestep `time`, the hazard as it was during that timestep.
+
+--- class Simulation ---------------------------------------------------------------
+Simulation(env: Environment, agents: Iterable[Agent],
+           config: SimConfig = SimConfig(),
+           order_key: Callable[[Agent], Any] | None = None)
+  inputs:  env        a FRESH environment: clock 0, occupancy 0 on every road
+                      (hazards may already be ignited). The simulation takes
+                      ownership; nothing else may step it or move agents
+                      through it during the run.
+           agents     Agent objects with unique ids, each AT_NODE at a node of
+                      env.graph. May be empty.
+           config     run settings
+           order_key  ACTING ORDER for phases 2 and 3: a sort key evaluated
+                      for every agent once per timestep, after the arrivals
+                      (so it sees the agents' new nodes). Ties are broken by
+                      agent_id. None = ascending agent_id. This is the hook
+                      for Phase 2's priority ordering, e.g.
+                      order_key=lambda a: -a.mobility_class.
+  raises:  InvalidValueError  wrong argument type; env.time != 0; a road with
+                              occupancy > 0; duplicate agent ids; an agent at
+                              an unknown node or not AT_NODE
+  side effects: agents standing on a shelter become ARRIVED (time 0).
+
+Read-only properties:
+  env -> Environment
+  agents -> tuple[Agent, ...]      ascending agent_id
+  config -> SimConfig
+  metrics -> MetricsCollector      the collector this simulation feeds
+                                   (arrivals() and exposure() per agent)
+  time -> int                      env.time
+  done -> bool                     True when EVERY agent is ARRIVED, or
+                                   time >= max_steps. STRANDED agents do NOT
+                                   end the run: they keep retrying, so a run
+                                   with a stranded agent lasts max_steps.
+                                   True at once if there are no agents.
+  trace -> list[StepSnapshot]      one snapshot per timestep simulated while
+                                   record_trace was True; empty otherwise
+Attribute:
+  record_trace: bool               False by default; set by run(), may also be
+                                   set by hand before calling step()
+
+step() -> StepSummary
+  Simulates one timestep (the five phases above).
+  raises:  SimulationError           if done is already True
+           InvalidActionError        see Errors
+           SimulationInvariantError  see INVARIANTS
+  side effects: moves agents, changes occupancy, advances hazards, the clock
+                and env.rng (phase 5 only), feeds the metrics, may append to
+                trace.
+
+run(record_trace: bool = False) -> RunResult
+  Sets record_trace, calls step() until done, returns result().
+  Recording the trace does not change the run or its result.
+
+result() -> RunResult
+  The RunResult of the timesteps simulated so far (also usable mid-run).
+
+snapshot() -> StepSnapshot
+  The visible state right now. side effects: none.
+
+INVARIANTS (checked in phase 4 of every timestep)
+  1. No road's occupancy exceeds its capacity.
+  2. The occupancy the environment reports for each road equals the number of
+     ON_EDGE agents the engine has on that road.
+  3. No agent is on a road that it ENTERED while the road was blocked (being
+     on a road that became blocked later is allowed).
+  4. An agent's status is ON_EDGE exactly when the engine has it on a road.
+  A violation raises SimulationInvariantError.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from sim.engine import SimConfig, Simulation
+
+sim = Simulation(env, agents, SimConfig(max_steps=300, cutoff=60))
+result = sim.run(record_trace=True)             # RunResult
+print(result.pct_evacuated, result.mean_evacuation_time, len(sim.trace))
+
+sim2 = Simulation(env2, agents2, SimConfig(), order_key=lambda a: -a.mobility_class)
+while not sim2.done:
+    summary = sim2.step()                       # StepSummary of one timestep
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The environment must be fresh (clock 0). To let a hazard burn before the
+  evacuation starts, ignite it at a higher level instead of pre-stepping.
+- Within one timestep agents move one after another, so the acting order
+  decides who gets the last slot of a nearly full road. With the default
+  order low agent ids are systematically favoured.
+- A wait step does not record WHY (full, blocked, or the agent's own Wait);
+  StepSummary.waiting lists who waited, not the cause.
+- An agent at the end of its plan on a NON-shelter goal returns Wait for ever
+  and is counted as waiting; arrival is defined for shelter nodes only.
+- Arriving at any shelter node ends the journey, also a shelter the agent was
+  only passing through on the way to another one (possible when goals is
+  restricted). Phase 2's shelter admission has to revisit this.
+- Agents never die: crossing a road at hazard 1.0 only adds exposure.
+- The trace keeps one record per agent per timestep in memory (300 timesteps
+  x 100 agents = 30 000 small objects); fine for the sample maps.
+- The invariant check is O(roads + agents) per timestep and cannot be turned
+  off.
+- step() after done raises instead of doing nothing; check done first.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: Simulation, SimConfig, StepSummary,
+                     StepSnapshot, AgentSnapshot, the three error classes.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated (the
+                     visualiser draws StepSnapshot traces). No behaviour
+                     change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): the
+                     docstring of StepSummary.waiting now also names the agents
+                     that returned Wait (as this file already did); USED BY
+                     says what sim/run.py imports. No behaviour change.

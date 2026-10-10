@@ -1,0 +1,203 @@
+FILE:   eval/metrics.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The numbers of one simulation run.
+
+  MetricsCollector  accumulates raw data while the run goes on. It is FED BY
+                    THE ENGINE (sim/engine.py): arrivals in phase 1, exposure
+                    and the per-timestep record in phase 4.
+  RunResult         the immutable, JSON-friendly summary built at the end.
+
+Metrics are not planning, so the collector reads the TRUE RoadGraph directly
+(occupancy, capacity, shelter capacity); it does not use a WorldView.
+
+================================================================================
+DEFINITIONS OF EVERY RunResult FIELD
+================================================================================
+Time is in timesteps. "Arrived" = reached a shelter node (sim/engine.txt).
+
+n_agents                     number of agents in the run
+n_arrived                    agents that reached a shelter
+n_stranded                   agents whose status is STRANDED when the result
+                             is built (at the end of the run). An agent that
+                             was stranded for a while and then got out is not
+                             counted. n_agents - n_arrived - n_stranded agents
+                             were still travelling or queueing.
+pct_evacuated                100 * n_arrived / n_agents   (0.0 with no agents)
+pct_evacuated_before_cutoff  100 * (agents with evacuation time <= cutoff)
+                             / n_agents. An agent arriving exactly at the
+                             cutoff counts. With cutoff = max_steps (the
+                             default) it equals pct_evacuated.
+mean_evacuation_time         mean evacuation time of the ARRIVED agents
+                             (float); None if nobody arrived. The evacuation
+                             time is the clock at the start of the timestep in
+                             which the agent arrived (sim/engine.txt).
+worst_evacuation_time        the largest evacuation time (int); None if
+                             nobody arrived
+peak_congestion              max over all roads and all timesteps of
+                             min(1, occupancy / capacity), in [0, 1]
+mean_congestion              mean of min(1, occupancy / capacity) over the
+                             ROAD-TIMESTEPS THAT HAD AT LEAST ONE AGENT on the
+                             road (empty roads are left out, otherwise the
+                             number would mostly measure the size of the
+                             map); 0.0 if no agent was ever on a road
+                             Both congestion numbers are sampled in phase 4,
+                             after the agents of the timestep have moved.
+total_wait_steps             number of WAIT STEPS (sim/engine.txt): agent-
+                             timesteps in which an AT_NODE agent did not get
+                             onto a road, because its Move was refused (road
+                             full or blocked) or because it returned Wait.
+                             STRANDED agents are not waiting.
+max_waiting_agents           the largest number of agents with a wait step in
+                             one timestep
+shelter_loads                {shelter id: number of agents that arrived there}
+                             for EVERY shelter of the map (0 if unused)
+shelter_capacity_violations  sum over shelters of max(0, load - capacity): the
+                             total number of agents beyond capacity
+total_plan_calls             planner calls, summed over the agents
+total_replan_events          planner calls other than each agent's first one
+replans_by_reason            total_replan_events split by trigger ("no_plan",
+                             "off_plan", "road_blocked"), keys sorted; only
+                             reasons that occurred are listed
+total_nodes_expanded         SearchResult.nodes_expanded summed over all
+                             planner calls of all agents
+mean_nodes_expanded_per_search
+                             total_nodes_expanded / total_plan_calls; None if
+                             the planner was never called
+mean_exposure                mean over ALL agents (arrived or not) of the
+                             cumulative exposure. An agent's exposure is the
+                             sum, over the timesteps it was on a road, of that
+                             road's hazard level at that timestep. Waiting at
+                             a node adds nothing.
+steps_run                    timesteps simulated (= record_step calls)
+cutoff                       the cutoff used, in timesteps
+seed                         the scenario seed, or None if not known
+planner                      the planner name, or None if not known
+
+PHASE 1 SHELTERS ACCEPT EVERYBODY. The collector only counts loads and
+reports how far they exceed capacity; nobody is turned away. Phase 2 will
+enforce admission (the shelter agent), after which
+shelter_capacity_violations should be 0 for the coordinated planner.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py (Agent, AgentStatus), env/graph.py (RoadGraph,
+            NodeId, InvalidValueError); dataclasses, collections.abc, typing
+            (stdlib).
+USED BY:    sim/engine.py (feeds the collector, returns the RunResult),
+            sim/run.py (prints and writes a RunResult), eval/quick_compare.py
+            (aggregates RunResults over seeds), tests/test_metrics.py,
+            tests/test_scenario.py, tests/test_animate.py.
+            tests/test_engine.py, tests/test_run.py and
+            tests/test_quick_compare.py check RunResults too, but get them
+            from the engine and do not import this module.
+            Planned: Phase 2 evaluation harness (tables over many
+            RunResults).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class RunResult   (frozen dataclass) -------------------------------------------
+Fields: see DEFINITIONS above, in that order. seed and planner default to None.
+Compared by value: two runs are identical iff their RunResults are equal.
+to_dict() -> dict[str, Any]
+  All fields as a plain dictionary of int / float / str / None and two
+  str-keyed dictionaries; json.dumps accepts it. The dictionaries inside are
+  copies.
+  side effects: none.
+
+--- class MetricsCollector ---------------------------------------------------------
+MetricsCollector(graph: RoadGraph, agent_ids: Iterable[int], cutoff: int,
+                 seed: int | None = None, planner: str | None = None)
+  inputs:  graph      the TRUE graph of the run, kept by reference (occupancy
+                      is read from it in record_step)
+           agent_ids  ids of all agents of the run, unique
+           cutoff     int >= 0 (the engine passes SimConfig.effective_cutoff)
+           seed, planner  labels copied into the result
+  raises:  InvalidValueError for a wrong graph type, duplicate ids or a bad
+           cutoff.
+
+record_arrival(agent_id: int, time: int, shelter: NodeId) -> None
+  The agent reached `shelter` with evacuation time `time`.
+  raises:  InvalidValueError for an unknown agent or a second arrival.
+record_exposure(agent_id: int, hazard: float) -> None
+  Adds `hazard` to the agent's cumulative exposure (called once per timestep
+  for every agent on a road).
+  raises:  InvalidValueError for an unknown agent.
+record_step(waiting: Sequence[int]) -> None
+  Records one timestep: reads the occupancy of every road from the graph NOW
+  (peak and mean congestion) and counts the waiting agents.
+  inputs:  waiting - ids of the agents with a wait step in this timestep
+
+cutoff -> int                 (property)
+steps_recorded -> int         (property) number of record_step calls
+arrivals() -> dict[int, tuple[int, NodeId]]
+  agent id -> (evacuation time, shelter) for the agents that have arrived (a
+  copy).
+exposure() -> dict[int, float]
+  agent id -> cumulative exposure, for every agent (a copy).
+result(agents: Iterable[Agent]) -> RunResult
+  Builds the RunResult. Status and the planning counters (plan_calls,
+  replan_events, replans_by_reason, nodes_expanded_total) are read from the
+  agents; everything else from what was recorded.
+  raises:  InvalidValueError if the agents are not exactly those given at
+           construction.
+  side effects: none; may be called at any time, also mid-run.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+import json
+from sim.scenario import build_scenario
+
+sim = build_scenario("maps/campus.json", 50, 2026)
+result = sim.run()                                   # the engine feeds the collector
+print(result.pct_evacuated, result.mean_evacuation_time, result.shelter_loads)
+json.dump(result.to_dict(), open("outputs/run.json", "w"), indent=2)
+per_agent = sim.metrics.arrivals()                   # {agent id: (time, shelter)}
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Only totals are kept. There is no per-timestep series (number waiting or
+  arrived over time); the visualiser gets that from the engine's trace and
+  StepSummary.
+- Evacuation-time statistics cover arrived agents only, so a method that
+  evacuates few agents quickly can show a better mean than one that evacuates
+  everybody. Always read them together with pct_evacuated.
+- "Ever stranded" is not a field: n_stranded is the count at the end. Use
+  StepSummary.stranded or EvacueeAgent.failed_plan_calls for the history.
+- total_replan_events includes the periodic retries of stranded agents
+  (reason "no_plan"), which can dominate the total; replans_by_reason
+  separates them from real re-routing ("road_blocked").
+- total_wait_steps does not separate "road full" from "road blocked".
+- mean_congestion is 0.0 (not None) when no road was ever used.
+- Congestion is sampled once per timestep, after the moves; it is never above
+  1 because capacity is a hard limit.
+- peak_congestion is 1.00 in practically every busy run (100 % of 80 runs on
+  campus, city_grid and city_grid_tight, 94 % on tiny): with hard capacity a
+  single road that is full once reaches the maximum, so it cannot tell methods
+  apart. Compare total_wait_steps, max_waiting_agents, mean_congestion and the
+  evacuation times instead (DD-021).
+- No wall-clock runtime: it is not reproducible, so it is measured by the
+  caller.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: MetricsCollector, RunResult.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated; no
+                     behaviour change. See DD-020 / DD-021 for how the
+                     comparison script treats total_replan_events and
+                     peak_congestion.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     corrected (which tests import this module); the definition
+                     of total_wait_steps spells out that an agent that returned
+                     Wait counts, as sim/engine.txt defines a wait step (the
+                     docstrings in metrics.py say the same now). No behaviour
+                     change.

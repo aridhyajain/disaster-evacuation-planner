@@ -1,0 +1,116 @@
+FILE:   tests/test_evacuee.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for agents/evacuee.py: planning and following a route, the three
+replan triggers, the static-route agent (replan=False), stranded agents and
+the retry interval, the counters, and that the agent reads the world only
+through its view and uses no random numbers. The agent is driven by hand here
+(perceive / decide / act); the engine is not involved.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_evacuee.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/evacuee.py, agents/base.py, env/graph.py,
+            search/algorithms.py, search/cost.py; ast, pathlib (stdlib);
+            pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  SHORT = (start, a, b, s), DETOUR = (start, a, c, s)
+  class StubView          WorldView with a set of blocked roads the test
+                          changes; risk and congestion 0.
+  class NoPeekGraph       RoadGraph whose hazard / occupancy / congestion
+                          raise AssertionError.
+  diamond(cls=RoadGraph)  start - a - b - s (three roads of length 1) plus the
+                          detour a - c - s (sqrt(5) each); s is the shelter.
+  class CountingPlanner   astar that records the start node of each call.
+  make_agent(view=None, node="start", **kwargs) -> EvacueeAgent
+  at(agent, time, node)   perceive(Observation(time, node)) then decide().
+
+Tests - construction
+  test_initial_state                        no plan, "no_plan", Wait, defaults
+  test_constructor_validation               graph, start node, planner,
+                                            params, replan, retry_interval,
+                                            goals (str / empty / unknown),
+                                            view
+
+Tests - planning and following
+  test_first_decide_plans_the_cheapest_route   same path and nodes_expanded as
+                                            astar; the first plan is not a
+                                            replan
+  test_act_moves_along_the_plan             Move(a), Move(b), Move(s); one
+                                            planner call; Wait at the end
+  test_act_waits_unless_at_node
+  test_decide_does_nothing_on_a_road_or_after_arrival
+  test_any_planner_with_the_shared_signature_works   bfs, ucs, astar
+  test_planner_gets_the_agents_own_arguments   graph, node, goals (duplicates
+                                            removed), view, params
+  test_goals_restrict_where_the_agent_goes
+  test_world_is_read_through_the_view_not_the_graph
+                                            graph says blocked / view says
+                                            open, and the reverse: the view
+                                            wins both times
+  test_agent_never_reads_dynamic_state_from_the_graph
+                                            a full plan / replan cycle on a
+                                            NoPeekGraph
+
+Tests - replan triggers
+  test_needs_replan_road_blocked_looks_at_the_next_road_only
+  test_needs_replan_off_plan                reason, Wait, then a new plan
+  test_needs_replan_is_pure                 never calls the planner
+  test_blocked_road_triggers_a_replan       new plan b - a - c - s, counters,
+                                            the ReplanRecord, nodes expanded
+  test_counters_stay_consistent             replan_events == plan_calls - 1 ==
+                                            sum(replans_by_reason)
+
+Tests - static-route baseline (replan=False)
+  test_static_agent_plans_once_and_waits_at_a_blocked_road
+                                            10 timesteps of Wait, one planner
+                                            call, AT_NODE; moves on when the
+                                            road reopens
+  test_static_agent_ignores_off_plan
+  test_static_agent_without_a_route_retries_until_it_has_one
+
+Tests - stranded
+  test_no_route_makes_the_agent_stranded
+  test_stranded_agent_retries_every_retry_interval   calls at 0, 5, 10, 15
+  test_stranded_agent_recovers_when_a_route_appears  only at the next retry
+  test_losing_the_only_route_strands_a_replanning_agent
+
+Tests - determinism
+  test_identical_agents_behave_identically
+  test_agent_modules_import_no_random_number_generator
+                                            agents/base.py and
+                                            agents/evacuee.py import neither
+                                            random, numpy nor secrets
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_evacuee.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The no-RNG test inspects imports; it would not notice a Generator smuggled
+  in through the view or the planner.
+- "The view wins" is shown for is_blocked. That risk and congestion also come
+  from the view is covered by tests/test_cost.py and tests/test_algorithms.py,
+  since the agent only passes its view on to the planner.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6 (consistency pass, rule b): one-line
+                     docstrings added to the helper functions and stub-class
+                     methods that had none. No test changed.

@@ -1,0 +1,25 @@
+{
+  "name": "tiny",
+  "nodes": [
+    {"id": "exit", "x": 0, "y": 0, "type": "exit"},
+    {"id": "a", "x": 1, "y": 0, "type": "intersection"},
+    {"id": "b", "x": 2, "y": 0, "type": "intersection"},
+    {"id": "c", "x": 3, "y": 0, "type": "intersection"},
+    {"id": "d", "x": 1, "y": 1, "type": "intersection"},
+    {"id": "e", "x": 2, "y": 1, "type": "intersection"},
+    {"id": "f", "x": 3, "y": 2, "type": "intersection"},
+    {"id": "shelter", "x": 3, "y": 1, "type": "shelter", "capacity": 20}
+  ],
+  "edges": [
+    {"u": "exit", "v": "a", "capacity": 5},
+    {"u": "a", "v": "b", "capacity": 5},
+    {"u": "b", "v": "c", "capacity": 5},
+    {"u": "c", "v": "shelter", "capacity": 5},
+    {"u": "a", "v": "d", "capacity": 3},
+    {"u": "d", "v": "e", "capacity": 3},
+    {"u": "b", "v": "e", "capacity": 3},
+    {"u": "e", "v": "shelter", "capacity": 2},
+    {"u": "e", "v": "f", "length": 1.6, "capacity": 4},
+    {"u": "f", "v": "shelter", "capacity": 4}
+  ]
+}

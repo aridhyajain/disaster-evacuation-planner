@@ -1,0 +1,192 @@
+FILE:   sim/scenario.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+RANDOMNESS   (read this first)
+================================================================================
+A scenario has ONE seed. It is split into two INDEPENDENT streams:
+
+    env_seq, agent_seq = numpy.random.SeedSequence(seed).spawn(2)
+    env_rng   = numpy.random.default_rng(env_seq)
+    agent_rng = numpy.random.default_rng(agent_seq)
+
+  env_rng    HAZARD ONLY. It becomes the Environment's Generator: it picks the
+             initial ignitions (ignite_random, unless ignition_edges is given)
+             and drives the hazard spread of every timestep.
+  agent_rng  SPAWNING ONLY. It picks the agents' start nodes, with one
+             rng.integers call.
+
+Guarantee (tested in tests/test_scenario.py): THE SAME SEED GIVES THE
+IDENTICAL HAZARD HISTORY whatever the planner, the replan flag, the cost
+weights or the number of agents, and the same as the environment stepped on
+its own with no agents at all. That is what makes bfs / ucs / astar / static
+routes comparable: they face the same fire. Likewise the start nodes depend
+only on (map, n_agents, seed), not on the planner or the hazard settings.
+
+================================================================================
+PURPOSE
+================================================================================
+Turns "a map, n agents, a seed" into a ready-to-run Simulation:
+load the map, create the hazard model and the Environment, ignite the hazard,
+spawn the evacuees and wrap everything in a Simulation. Headless: no plotting
+and no command-line entry point here.
+
+The two baselines that need no extra code:
+  independent A*   build_scenario(..., planner="astar", replan=True)
+  static routes    build_scenario(..., replan=False)
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/evacuee.py (EvacueeAgent), env/environment.py
+            (Environment), env/graph.py (RoadGraph, load_map, NodeId,
+            InvalidValueError), env/hazard.py (HazardModel, HazardParams,
+            HazardType), search/algorithms.py (SearchFunction, astar, bfs,
+            ucs), search/cost.py (CostParams), search/world_view.py
+            (TrueWorldView), sim/engine.py (SimConfig, Simulation);
+            numpy (third party); collections.abc, pathlib, types, typing
+            (stdlib).
+USED BY:    sim/run.py (command-line entry point), eval/quick_compare.py,
+            tests/test_scenario.py, tests/test_run.py, tests/test_animate.py.
+            Planned: Phase 2 evaluation harness (spawn_agents,
+            scenario_rngs).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constant:  PLANNERS   read-only mapping (MappingProxyType)
+                      {"bfs": bfs, "ucs": ucs, "astar": astar}
+
+--- scenario_rngs(seed: int) -> tuple[Generator, Generator] ------------------------
+Returns (env_rng, agent_rng) as described at the top.
+  inputs:  seed - int >= 0
+  raises:  InvalidValueError if seed is not an int >= 0 (bool rejected)
+  side effects: none. Calling it twice with the same seed gives two pairs of
+  Generators in the same state.
+
+--- spawn_agents(env: Environment, n_agents: int, rng: Generator,
+                 planner: SearchFunction = astar,
+                 cost_params: CostParams = CostParams(), replan: bool = True,
+                 goals: Iterable[NodeId] | None = None,
+                 retry_interval: int = 5) -> list[EvacueeAgent] ----------------
+Creates n_agents evacuees with ids 0 .. n_agents-1.
+  START NODES: drawn uniformly WITH REPLACEMENT from the non-shelter nodes of
+  env.graph (in map order) with ONE call rng.integers(0, k, size=n_agents).
+  Nodes have unlimited capacity (only roads are limited), so any number of
+  agents may start at the same node.
+  Each agent gets its OWN TrueWorldView(env), env.graph as its topology
+  reference, mobility_class 0, and the planner / cost_params / replan / goals
+  / retry_interval given here.
+  inputs:  env       the Environment the agents will move in
+           n_agents  int >= 0
+           rng       the AGENT Generator; must NOT be env.rng
+           planner   a search FUNCTION (not a name)
+  output:  list of EvacueeAgent, by ascending id; [] for n_agents = 0 (no
+           random draw is made then)
+  raises:  InvalidValueError  wrong argument type; n_agents < 0; rng is
+                              env.rng; no non-shelter node to spawn at;
+                              anything EvacueeAgent rejects
+  side effects: advances rng. Never touches env.rng, the hazards or occupancy.
+
+--- build_scenario(map_path_or_graph, n_agents: int, seed: int,
+                   hazard_type: HazardType = HazardType.FIRE,
+                   n_ignitions: int = 1, ignition_edges=None,
+                   hazard_params: HazardParams | None = None,
+                   planner: str = "astar",
+                   cost_params: CostParams = CostParams(),
+                   replan: bool = True, max_steps: int = 300,
+                   cutoff: int | None = None,
+                   speed: float | None = None) -> Simulation --------------------
+  inputs:  map_path_or_graph  path of a JSON map (str or Path), or a RoadGraph.
+                              A RoadGraph is COPIED: the caller's graph is
+                              never changed by the scenario. Path and graph
+                              give the SAME run: the copy keeps the neighbour
+                              order (see below).
+           n_agents           int >= 0
+           seed               int >= 0
+           hazard_type        picks the HazardParams preset (env/hazard.txt);
+                              ignored when hazard_params is given
+           n_ignitions        int >= 0: that many distinct roads are ignited
+                              at random with env_rng. IGNORED when
+                              ignition_edges is given.
+           ignition_edges     iterable of (u, v): exactly these roads are
+                              ignited (at ignition_level) and NO random draw
+                              is made for the ignition. [] = no hazard at all.
+           hazard_params      explicit HazardParams; wins over hazard_type
+           planner            "bfs", "ucs" or "astar"
+           cost_params        weights for every agent
+           replan             False = static-route baseline
+           max_steps, cutoff  see SimConfig (sim/engine.txt)
+           speed              length units per timestep; None = median road
+                              length (env/environment.txt)
+  output:  Simulation at clock 0. sim.config carries seed and planner (the
+           name), so they appear in the RunResult. sim.env is the Environment,
+           sim.agents the evacuees.
+  raises:  InvalidValueError   unknown planner name; bad seed, n_agents,
+                               n_ignitions (also more than there are roads),
+                               hazard_type, hazard_params, max_steps, cutoff
+                               or speed
+           MapFormatError / FileNotFoundError   the map cannot be loaded
+           UnknownNodeError / UnknownEdgeError  an ignition road does not exist
+  side effects: reads the map file. No global state.
+
+  Order of construction (fixed, because it fixes the random streams):
+    1. load / copy the map        2. split the seed
+    3. Environment(graph, HazardModel(params), env_rng, speed)
+    4. ignite (env_rng, or the given roads)
+    5. spawn_agents(env, n_agents, agent_rng, ...)
+    6. Simulation(env, agents, SimConfig(max_steps, cutoff, seed, planner))
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from sim.scenario import build_scenario
+
+sim = build_scenario("maps/campus.json", n_agents=50, seed=2026, planner="astar")
+result = sim.run()
+print(result.to_dict())
+
+static = build_scenario("maps/campus.json", 50, 2026, replan=False).run()   # same fire
+fixed = build_scenario("maps/tiny.json", 10, 1, ignition_edges=[("d", "e")])
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- All agents of a scenario share one planner, one set of cost weights and one
+  replan flag. For a mixed population call spawn_agents several times (with
+  different id ranges - spawn_agents always numbers from 0, so renumbering is
+  the caller's job) or build the agents by hand.
+- Start nodes are uniform over ALL non-shelter nodes, not only EXIT nodes, and
+  there is no population weighting.
+- Every agent has mobility_class 0.
+- The start nodes for (seed, n) are not guaranteed to be a prefix of those for
+  (seed, n + 1): they come from one vectorised draw.
+- The random streams depend on numpy's default_rng / SeedSequence. A numpy
+  release that changes those algorithms would change every scenario.
+- ignition_edges always ignites at the hazard model's ignition_level; for
+  another level call sim.env.hazard_model.ignite(...) before the run.
+- A map with only shelter nodes cannot have agents.
+- (Resolved in step 6, OI-003.) build_scenario(path, ...),
+  build_scenario(load_map(path), ...) and build_scenario(graph.copy(), ...)
+  give equal RunResults and equal traces for the same seed, because
+  RoadGraph.copy() keeps the neighbour order that decides ties between
+  equal-cost routes. Tested on campus for seeds 0 .. 5 and all three planners.
+  The one way to get a different (equally valid) tie-breaking is to rewrite a
+  hand-written map file with save_map and load THAT file: see OI-004 and
+  env/graph.txt.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: build_scenario, spawn_agents,
+                     scenario_rngs, PLANNERS.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated; the
+                     copy / neighbour-order limitation (OI-003) added. No
+                     behaviour change.
+2026-10-10  Aridhya  Phase 1 step 6: the copy / neighbour-order limitation is
+                     gone (RoadGraph.copy() keeps the order, OI-003 resolved by
+                     DD-023): a path, a loaded graph and a copied graph now give
+                     identical runs. USED BY corrected (tests/test_quick_compare
+                     does not import this module). Code: whitespace fix and one
+                     docstring sentence only; no behaviour change in this file.

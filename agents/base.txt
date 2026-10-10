@@ -1,0 +1,180 @@
+FILE:   agents/base.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+THE AGENT CYCLE   (read this first)
+================================================================================
+Every agent runs the classic  sensor -> decision -> actuator  cycle once per
+timestep. The simulation engine (sim/engine.txt) makes the calls:
+
+    perceive(obs)   SENSOR     take in the Observation of this timestep
+    decide()        DECISION   update the internal plan
+    act() -> Action ACTUATOR   return ONE action; the engine carries it out
+
+  * perceive + decide are called for every AT_NODE or STRANDED agent (phase 2
+    of the timestep), for ALL agents before anyone acts.
+  * act is called for every agent that is AT_NODE after that (phase 3).
+  * An agent that is ON_EDGE or ARRIVED is not called at all.
+  * An agent never changes the world itself. It returns an Action and the
+    engine decides whether it succeeds (a Move onto a full or blocked road is
+    refused and the agent stays where it is).
+
+HOW LATER PHASES EXTEND THIS (by subclassing Agent, never by changing it)
+  Phase 2 (Ratul) extends decide / act:
+    - decide() calls space-time A* with the reservation table instead of a
+      plain search, and may plan to wait on purpose;
+    - act() returns Wait when the plan says so, or new Action subclasses;
+    - mobility_class feeds the priority ordering, which reaches the engine as
+      Simulation(order_key=...).
+  Phase 3 (Tarun) extends perceive:
+    - Observation gains fields (observed roads, received messages), all WITH
+      DEFAULTS; perceive() merges them into the agent's beliefs, and the
+      agent's view becomes a BeliefWorldView built on those beliefs;
+    - new actions such as Broadcast are added as Action subclasses, together
+      with the engine code that carries them out.
+
+================================================================================
+PURPOSE
+================================================================================
+Defines what an agent is, as seen by the simulation engine and the metrics:
+AgentStatus, Observation, the actions (Action, Wait, Move) and the abstract
+base class Agent.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (InvalidValueError, NodeId), search/world_view.py
+            (WorldView); abc, dataclasses, enum, numbers (stdlib).
+USED BY:    agents/evacuee.py (also the private helper _is_int),
+            sim/engine.py, eval/metrics.py, viz/animate.py (AgentStatus),
+            tests/test_agent_base.py, tests/test_evacuee.py,
+            tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py, tests/test_animate.py.
+            Planned: Phase 2 shelter / coordinated agents, Phase 3 responder
+            agents.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class AgentStatus(Enum) --------------------------------------------------------
+  AT_NODE    standing at a node, able to act
+  ON_EDGE    crossing a road; not asked anything until it reaches the far node
+  ARRIVED    reached a shelter; final
+  STRANDED   at a node with no route to any goal (the planner found no path).
+             Not final: the agent keeps retrying and becomes AT_NODE again
+             when a route exists.
+
+--- class Observation   (frozen dataclass) -----------------------------------------
+Observation(time: int, node: NodeId)
+  time  the simulation clock of the current timestep, >= 0
+  node  the node the agent is at
+  Immutable; compared by value.
+  PHASE 3 WILL ADD FIELDS (observed edges, received messages). Every new field
+  must have a default, so that Observation(time, node) keeps working and code
+  that reads only .time and .node is unaffected. Tested with a subclass that
+  adds two defaulted fields.
+
+--- class Action   (frozen dataclass) ----------------------------------------------
+Action()
+  Base class of everything an agent can do in one timestep. Never returned
+  itself: the engine raises InvalidActionError for an action type it does not
+  know (the bare base class included).
+--- class Wait(Action) -------------------------------------------------------------
+Wait()
+  Stay at the current node for this timestep.
+--- class Move(Action) -------------------------------------------------------------
+Move(target: NodeId)
+  target  a node joined to the agent's current node by a road. The engine
+          raises InvalidActionError if it is not.
+  A Move is a REQUEST: it succeeds only if Environment.can_enter says so.
+All actions are immutable, compared by value and hashable. Phase 2 / 3 add
+more (Broadcast, ...) as further frozen subclasses.
+
+--- class Agent(abc.ABC) -----------------------------------------------------------
+Agent(agent_id: int, node: NodeId, view: WorldView, mobility_class: int = 0)
+  inputs:  agent_id        int >= 0, unique within a simulation. The default
+                           acting order is ascending agent_id.
+           node            non-empty node id: where the agent starts. (That it
+                           is a node of the map is checked by the subclass /
+                           the Simulation, which know the graph.)
+           view            the agent's WorldView (search/world_view.txt)
+           mobility_class  0 = normal, 1 = vulnerable
+  raises:  InvalidValueError for an agent_id that is not an int >= 0 (bool
+           rejected), an empty or non-string node, a view without the three
+           WorldView methods, or a mobility_class other than 0 or 1.
+           TypeError when Agent itself (or a subclass that does not implement
+           all three abstract methods) is instantiated.
+
+Attributes (plain, public):
+  agent_id: int
+  node: NodeId            where the agent is. While ON_EDGE this is the node it
+                          LEFT; the engine sets it to the far node when the
+                          crossing is finished.
+  status: AgentStatus     starts as AT_NODE
+  mobility_class: int     0 or 1. Not used in Phase 1: all agents move at the
+                          same speed. Phase 2 uses it for priority ordering.
+  view: WorldView         the agent's ONLY source of risk, congestion and
+                          blocked roads
+  plan_calls: int                     planner calls so far
+  replan_events: int                  planner calls other than the agent's
+                                      first one
+  replans_by_reason: dict[str, int]   replan_events split by trigger
+  nodes_expanded_total: int           sum of SearchResult.nodes_expanded over
+                                      all planner calls
+  The four counters start at 0 / {} and are maintained by the agent itself.
+  They live on the base class because eval/metrics.py reads them from EVERY
+  agent; a subclass that plans must keep them up to date.
+
+WHO WRITES WHAT
+  The simulation engine writes  node  and switches  status  between AT_NODE,
+  ON_EDGE and ARRIVED. The agent itself may only switch between AT_NODE and
+  STRANDED (in decide), and it maintains the four counters.
+
+Abstract methods (every subclass implements all three):
+perceive(obs: Observation) -> None
+  Sensor. Take in the observation. Must not act on the world.
+decide() -> None
+  Decision. Update the internal plan from what the agent knows now. May
+  switch status between AT_NODE and STRANDED.
+act() -> Action
+  Actuator. Return the action for this timestep. Called only while AT_NODE.
+  Must not change the world; the engine carries the action out.
+
+__repr__ -> "EvacueeAgent(agent_id=3, node='a', status=AT_NODE)"
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from agents.base import Action, Agent, Move, Observation, Wait
+
+class Stayer(Agent):                       # the smallest possible agent
+    def perceive(self, obs: Observation) -> None: self.node = obs.node
+    def decide(self) -> None: pass
+    def act(self) -> Action: return Wait()
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- node and status are plain attributes. Nothing stops an agent from writing
+  its own node or setting itself to ARRIVED; the rule above is a convention.
+  The engine's invariant check catches a status that disagrees with its own
+  bookkeeping (SimulationInvariantError).
+- While ON_EDGE, node is the node the agent left, not a position on the road.
+  Where it is on the road (road, direction, progress) is engine bookkeeping,
+  available through Simulation.snapshot() / the trace.
+- Observation carries only the clock and the position. Everything else the
+  agent knows comes through its view, which in Phase 1 is omniscient
+  (TrueWorldView).
+- One action per agent per timestep. Phase 3's Broadcast will need a decision
+  on whether an agent may move and broadcast in the same timestep.
+- mobility_class is stored and validated but has no effect in Phase 1.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: AgentStatus, Observation, Action, Wait,
+                     Move, Agent.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     lists viz/animate.py and tests/test_animate.py. No
+                     behaviour change.

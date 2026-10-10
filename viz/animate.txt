@@ -1,0 +1,209 @@
+FILE:   viz/animate.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Draws a recorded run: one frame on a matplotlib Axes, a FuncAnimation over the
+whole trace, a GIF file and a PNG of one frame.
+
+Input: the RoadGraph of the run and the StepSnapshot trace recorded by
+Simulation.run(record_trace=True) (sim.trace, see sim/engine.txt). Nothing here
+changes the simulation or reads anything but the snapshots and the (static)
+graph.
+
+HEADLESS BY DESIGN
+  * The module never imports pyplot and never calls show(). Its figures are
+    plain matplotlib.figure.Figure objects with an Agg canvas, so saving works
+    without a display and the global matplotlib backend is never changed.
+  * An interactive window is the caller's business: sim/run.py --animate
+    creates the pyplot figure, passes it to animate() and calls plt.show().
+  * animate() builds a FuncAnimation; keep a reference to it while it is shown.
+
+================================================================================
+WHAT IS DRAWN  (colours: DD-018 in docs/design_decisions.md)
+================================================================================
+Nodes
+  intersection   small grey dot
+  exit           blue triangle
+  shelter        green square, labelled "<id>" and "<load>/<capacity>" where
+                 load = agents ARRIVED at that shelter in this frame. The label
+                 turns red and bold when load > capacity.
+Roads (one line per road)
+  width          proportional to capacity: MAX_ROAD_WIDTH (5.0 pt) for the
+                 largest capacity of the map, never below MIN_ROAD_WIDTH (0.8)
+  colour         by hazard level: grey (level 0); then a straight blend from
+                 orange (just above 0) to red (level 1)
+  blocked        black and DASHED (the snapshot's `blocked` list, i.e. level >=
+                 block_threshold); the hazard colour is not shown for those
+Agents (one dot each; ARRIVED agents are NOT drawn - they are counted in the
+shelter labels and the title)
+  blue           moving: ON_EDGE; drawn on its road, interpolated from the node
+                 it left to the node it is going to by `progress`
+  orange         waiting: AT_NODE after phase 4 of the timestep, i.e. it did not
+                 get onto a road (road full or blocked, or it chose Wait)
+  red            stranded: STRANDED, no route to any goal
+  Agents standing on the same spot are fanned out on a small deterministic
+  spiral (no randomness) so that a crowd stays countable; this is a drawing
+  aid only, positions in the simulation are nodes.
+Title (two lines, left aligned)
+  <map name>   t = <timestep>
+  arrived a/N   on a road m   waiting w   stranded s   blocked roads b
+Legend: on the right, outside the axes.
+
+Frame semantics: the trace holds the state at the END of phase 4 of timestep t
+(sim/engine.txt). "waiting" in a trace frame is therefore exactly the agents
+that did not move in timestep t. A snapshot taken by Simulation.snapshot()
+BEFORE a step shows agents that have not acted yet as AT_NODE ("waiting").
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py (AgentStatus), env/graph.py (InvalidValueError,
+            NodeId, NodeType, RoadGraph), sim/engine.py (AgentSnapshot,
+            StepSnapshot); matplotlib and Pillow (third party, the GIF writer);
+            math, collections.abc, pathlib (stdlib).
+USED BY:    sim/run.py (--png, --gif with --gif-step, --animate),
+            tests/test_animate.py, tests/test_run.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Type aliases:  Point = tuple[float, float]             an (x, y) position
+               Colour = tuple[float, float, float]    an RGB colour, each in [0, 1]
+
+Constants (all immutable)
+  COLOUR_MOVING "tab:blue", COLOUR_WAITING "tab:orange", COLOUR_STRANDED
+  "tab:red", COLOUR_ROAD grey (0.70, 0.70, 0.70), COLOUR_HAZARD_LOW orange
+  (1.0, 0.6, 0.0), COLOUR_HAZARD_HIGH red (0.85, 0.0, 0.0), COLOUR_BLOCKED
+  "black", COLOUR_SHELTER "tab:green", COLOUR_EXIT "mediumblue",
+  COLOUR_INTERSECTION "0.55", COLOUR_OVER_CAPACITY "tab:red",
+  MAX_ROAD_WIDTH 5.0, MIN_ROAD_WIDTH 0.8, FIGURE_SIZE (9.5, 7.5) inches.
+
+--- hazard_colour(level: float) -> tuple[float, float, float] --------------------
+RGB colour of a road with this hazard level: COLOUR_ROAD for level <= 0,
+otherwise COLOUR_HAZARD_LOW blended towards COLOUR_HAZARD_HIGH by min(level, 1).
+  inputs:  level - float, hazard level in [0, 1]; larger values are clipped
+  output:  RGB tuple of floats in [0, 1]
+
+--- road_width(capacity: int, max_capacity: int) -> float -----------------------
+max(MIN_ROAD_WIDTH, MAX_ROAD_WIDTH * capacity / max(1, max_capacity)).
+
+--- agent_position(agent: AgentSnapshot, positions: dict) -> (float, float) -----
+Where the agent is drawn: at positions[agent.node], or, while ON_EDGE, on the
+straight line from positions[agent.edge[0]] to positions[agent.edge[1]] at
+fraction agent.progress.
+  inputs:  agent - AgentSnapshot; positions - {node id: (x, y)}
+  output:  (x, y)
+
+--- draw_frame(graph: RoadGraph, snapshot: StepSnapshot, ax: Axes | None = None,
+                *, show_legend: bool = True) -> Axes ---------------------------
+Draws one snapshot (everything under WHAT IS DRAWN) and returns the axes.
+  inputs:  graph          RoadGraph of the run (positions, capacities, node
+                          types, lengths and shelter capacities are read; no
+                          hazard or occupancy)
+           snapshot       the StepSnapshot to draw
+           ax             Axes to draw on; it is CLEARED first. None creates a
+                          new headless figure (Agg canvas)
+           show_legend    legend on the right of the axes
+  output:  the Axes drawn on (ax.figure is the figure; savefig works on it)
+  raises:  InvalidValueError (env.graph) if graph or snapshot has a wrong type
+  side effects: clears and draws on ax; nothing else.
+
+--- animate(graph, trace, *, interval_ms: int = 200, frame_step: int = 1,
+             fig: Figure | None = None, repeat: bool = False) -> FuncAnimation -
+FuncAnimation with one frame per snapshot (every frame_step-th one, the last
+always included). Not shown and not saved here.
+  inputs:  graph        RoadGraph of the run
+           trace        sequence of StepSnapshot, at least one
+           interval_ms  int >= 1, delay between frames
+           frame_step   int >= 1
+           fig          Figure to animate in (its first axes is used and
+                        re-laid out to make room for the legend); None creates
+                        a headless one
+           repeat       loop when shown interactively
+  output:  FuncAnimation (blit off)
+  raises:  InvalidValueError for a wrong type or range, or an EMPTY trace
+           (an empty trace happens with record_trace=False, or with no agents:
+           then no timestep is simulated)
+  side effects: none until the animation is run
+
+--- save_gif(path, graph, trace, *, fps: int = 5, dpi: int = 70,
+              frame_step: int = 1) -> Path -------------------------------------
+Renders the animation with matplotlib's PillowWriter and returns the path.
+  inputs:  path        str or Path ending in .gif; missing parent folders are
+                       created
+           graph       RoadGraph of the run
+           trace       sequence of StepSnapshot, at least one
+           fps         int >= 1, frames per second
+           dpi         int >= 1; 9.5 x 7.5 in at 70 dpi = 665 x 525 pixels
+           frame_step  int >= 1: every frame_step-th snapshot becomes a frame;
+                       the first and the last snapshot are always used. This
+                       is --gif-step of sim/run.py.
+  output:  the path, as a Path
+  raises:  InvalidValueError for a bad suffix, fps / dpi, frame_step, graph or
+           trace (wrong type or empty)
+  side effects: writes the file (overwrites). Takes roughly 0.3 s per frame
+  (a 300-frame run: about 90 s); use frame_step to thin out long runs.
+
+--- save_frame_png(path, graph, trace, frame_index: int = -1, *,
+                    dpi: int = 100) -> Path ---------------------------------
+Draws trace[frame_index] and saves it as a PNG (-1 = the final frame).
+  inputs:  path         str or Path ending in .png
+           graph, trace as for save_gif
+           frame_index  int in [-len(trace), len(trace) - 1]; negative counts
+                        from the end
+           dpi          int >= 1
+  output:  the path, as a Path
+  raises:  InvalidValueError for a bad suffix (.png), an out-of-range
+           frame_index, a bad dpi, a wrong graph or an empty trace
+  side effects: writes the file (overwrites); creates missing parent folders.
+
+Private helpers (not part of the interface): _new_figure (headless Figure with
+an Agg canvas), _check_graph, _check_trace, _frame_indices (0, step, 2*step,
+... plus the last index), _spread_agents (the spiral for agents on one spot),
+_legend_handles.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from sim.scenario import build_scenario
+from viz.animate import draw_frame, save_frame_png, save_gif
+
+sim = build_scenario("maps/city_grid_tight.json", 100, seed=7)
+sim.run(record_trace=True)
+save_gif("outputs/run.gif", sim.env.graph, sim.trace, fps=5)
+save_frame_png("outputs/final.png", sim.env.graph, sim.trace)     # last frame
+ax = draw_frame(sim.env.graph, sim.trace[10])                      # t = 10 on a new figure
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Colour is the only cue for an agent's status; orange and red dots are hard to
+  tell apart for some colour-blind readers. The title carries the counts.
+- Agents on one node are fanned out, so a crowd of more than about 30 agents on
+  one node overlaps (the spiral radius is capped at 40 % of a road length).
+- Dot sizes and line widths are fixed in points, so on very large maps (more
+  than about 30 x 30 nodes) everything is drawn small.
+- The y axis points up (map coordinates), so grid node r0c0 is at the BOTTOM
+  left of the picture.
+- Every frame is redrawn from scratch; long GIFs are slow (see save_gif).
+- Matplotlib warns "Animation was deleted without rendering anything" if an
+  animation from animate() is dropped before it was shown or saved.
+- The GIF is a 256-colour image; the colour blend of hazardous roads is slightly
+  quantised.
+- Hazard level is shown for roads that are not blocked; the level of a blocked
+  road is not visible (it is drawn black).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: draw_frame, animate, save_gif,
+                     save_frame_png, hazard_colour, road_width, agent_position.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): the
+                     type aliases Point and Colour, every input of save_gif and
+                     save_frame_png (frame_step is what sim/run.py --gif-step
+                     passes) and the private helpers are listed; USED BY lists
+                     tests/test_run.py. Code: docstrings added to two private
+                     helpers; no behaviour change.
