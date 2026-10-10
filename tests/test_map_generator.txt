@@ -1,0 +1,66 @@
+FILE:   tests/test_map_generator.py
+PHASE:  1 (step 1 - map format and road graph loader)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for env/map_generator.py: reproducibility of generate_grid_map,
+the structure of the generated grid, argument validation, and that
+maps/city_grid.json can be regenerated from its documented arguments.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_map_generator.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/map_generator.py, env/graph.py; numpy; pytest;
+            maps/city_grid.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  CITY_GRID_ARGS
+      The keyword arguments that produced maps/city_grid.json (same as in
+      env/map_generator.txt).
+  make(seed, **overrides) -> dict
+      Generates a 6x7 grid with 3 shelters, 3 exits and 5 low-capacity roads
+      and returns it as a map dictionary, for equality comparisons.
+
+Tests
+  test_same_seed_gives_same_map            same seed -> identical map
+  test_different_seed_gives_different_map  different seed -> different map
+  test_generator_instance_matches_int_seed passing default_rng(5) == passing 5
+  test_grid_structure                      node/road counts, coordinates,
+                                           uniform lengths, capacity counts,
+                                           shelters on corners, exits
+  test_more_shelters_than_corners_use_the_boundary
+                                           7 shelters: all 4 corners + boundary
+  test_defaults_and_single_row             default arguments; 1 x 4 grid
+  test_invalid_arguments                   every out-of-range argument raises
+                                           InvalidValueError
+  test_generated_map_round_trips_through_json
+                                           save_map -> load_map gives it back
+  test_city_grid_json_is_reproducible      generate_grid_map(**CITY_GRID_ARGS)
+                                           equals maps/city_grid.json
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_map_generator.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- test_city_grid_json_is_reproducible fails if city_grid.json is edited by
+  hand or if the generator's draw order changes; regenerate the file with the
+  call in env/map_generator.txt (or update CITY_GRID_ARGS) in that case.
+- "Different seed -> different map" is checked for one fixed pair of seeds
+  (1 and 2), not statistically.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

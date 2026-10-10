@@ -1,0 +1,105 @@
+FILE:   env/map_generator.py
+PHASE:  1 (step 1 - map format and road graph loader)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Generates rectangular grid road maps from a seed. It produced
+maps/city_grid.json and is meant for creating maps of different sizes for the
+Phase 3 experiments (methodology section 8: "varying map size").
+
+The same arguments, including the seed, always give exactly the same map.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, NodeType, InvalidValueError);
+            numpy (third party); math (stdlib).
+USED BY:    tests/test_map_generator.py. Planned: evaluation harness (eval/).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+generate_grid_map(rows: int, cols: int, shelters: int,
+                  seed: int | numpy.random.Generator, *,
+                  exits: int = 0, spacing: float = 1.0,
+                  road_capacity: int = 10, low_capacity_roads: int = 0,
+                  low_capacity: int = 2, shelter_capacity: int = 50,
+                  name: str | None = None) -> RoadGraph
+
+  Builds a rows x cols grid. Node "r{row}c{col}" is at
+  (x, y) = (col * spacing, row * spacing) and is joined to its horizontal and
+  vertical neighbours (no diagonals), so the grid has
+  rows * (cols - 1) + (rows - 1) * cols roads, all of length spacing.
+
+  inputs (everything after seed is keyword-only):
+    rows, cols          int >= 1, with rows * cols >= 2. Grid size.
+    shelters            int, 1 .. number of boundary nodes. How many shelters.
+    seed                int seed (passed to numpy.random.default_rng), or an
+                        existing numpy.random.Generator to draw from.
+    exits               int, 0 .. rows * cols - shelters. Number of EXIT nodes.
+    spacing             finite number > 0. Distance between adjacent nodes and
+                        therefore the length of every road.
+    road_capacity       int >= 1. Capacity of a normal road (persons/timestep).
+    low_capacity_roads  int, 0 .. number of roads. How many roads are
+                        bottlenecks.
+    low_capacity        int >= 1. Capacity of a bottleneck road.
+    shelter_capacity    int >= 1. Capacity of every shelter.
+    name                map name; default "grid_{rows}x{cols}".
+
+  output: a validated RoadGraph (hazard 0 and occupancy 0 on every road; every
+          node can reach a shelter).
+
+  raises: InvalidValueError (a ValueError) if any argument is out of range.
+
+  side effects: none on the file system. If a Generator is passed as seed, it
+          is advanced by three permutation draws.
+
+  How the random choices are made (in this fixed order):
+    1. Shelters: the corners in a random order, followed by the remaining
+       boundary nodes in a random order; the first `shelters` of that list
+       become shelters. So up to 4 shelters always sit on distinct corners,
+       and extra shelters go elsewhere on the boundary.
+    2. Exits: `exits` nodes drawn uniformly from the non-shelter nodes.
+    3. Low-capacity roads: `low_capacity_roads` roads drawn uniformly from all
+       roads.
+
+_require_int(name, value, minimum) -> None       (private helper)
+  Raises InvalidValueError unless value is an int >= minimum.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from env.graph import save_map
+from env.map_generator import generate_grid_map
+
+# The exact call that produced maps/city_grid.json:
+grid = generate_grid_map(10, 10, 3, 42, exits=4, spacing=1.0, road_capacity=10,
+                         low_capacity_roads=10, low_capacity=2,
+                         shelter_capacity=60, name="city_grid")
+save_map(grid, "maps/city_grid.json")
+
+Result for that call: shelters at r0c9, r9c0, r9c9; exits at r0c2, r0c6, r8c1,
+r9c3; 180 roads of length 1.0, ten of them with capacity 2 and the rest 10.
+tests/test_map_generator.py checks that the file still matches this call.
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Grid topology only (4-connected, no diagonals, no missing roads), so road
+  lengths are always exactly the Euclidean distance.
+- All shelters share one capacity and all normal roads share one capacity.
+- Low-capacity roads and exits are placed uniformly at random; they are not
+  steered towards (or away from) shelters, so some seeds give more interesting
+  bottlenecks than others.
+- Changing the order of the random draws would change every generated map and
+  break the city_grid.json reproducibility test, so treat that order as fixed.
+- Reproducibility across numpy versions relies on numpy keeping the
+  default_rng (PCG64) permutation stream stable.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: generate_grid_map; used to create
+                     maps/city_grid.json.
