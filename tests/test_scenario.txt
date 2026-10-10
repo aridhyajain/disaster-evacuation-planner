@@ -102,6 +102,23 @@ Tests - invariants on the sample maps
       a whole must contain wait steps, "road_blocked" replans, stranded
       agents and arrivals, so the checks are not vacuous.
 
+Tests - Phase 2 additions
+  test_mobility_rng_is_the_third_child_and_leaves_the_first_two_alone
+  test_spawn_coordinated_agents_uses_the_same_start_nodes
+  test_coordinated_scenario_is_wired_together   CoordinatedAgent, one shared
+                                                table and registry,
+                                                PriorityOrder, label
+                                                "coordinated"
+  test_coordinated_needs_astar_with_replanning  (and wait_cost only with it)
+  test_order_key_is_passed_to_the_simulation
+  test_order_key_changes_a_baseline_run_only_through_the_acting_order
+  test_vulnerable_share_marks_agents_from_the_third_stream
+                                                both kinds of agent; start
+                                                nodes and fire unchanged
+  test_vulnerable_share_validation
+  test_phase_1_scenarios_are_unchanged_by_the_new_parameters
+  Helper: env_and_rng(path).
+
 ================================================================================
 EXAMPLE USAGE
 ================================================================================
@@ -125,3 +142,6 @@ CHANGELOG
 2026-10-10  Aridhya  Phase 1 step 6: three tests for OI-003 - a path, a loaded
                      graph, a copied graph and a copied Environment all give
                      identical RunResults (and traces) on campus.
+2026-10-11  Ratul    Phase 2: tests of the new build_scenario parameters,
+                     spawn_coordinated_agents and mobility_rng; the Phase 1
+                     tests are unchanged.

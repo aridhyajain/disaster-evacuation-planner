@@ -49,7 +49,10 @@ DEPENDS ON: agents/base.py (Agent, AgentStatus, Action, Move, Wait,
             collections.abc, dataclasses (stdlib).
 USED BY:    sim/scenario.py, tests/test_evacuee.py, tests/test_engine.py,
             tests/test_metrics.py, tests/test_scenario.py.
-            Planned: Phase 2 coordinated agent (subclass), evaluation harness.
+            Phase 2: agents/coordinated.py (imports the REASON_* constants and
+            ReplanRecord; CoordinatedAgent subclasses Agent, not
+            EvacueeAgent), tests/test_coordinated.py. The evaluation harness
+            runs EvacueeAgent baselines through build_scenario.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -174,7 +177,8 @@ LIMITATIONS / KNOWN ISSUES
   stops a subclass from reading graph.hazard; see the top of this file.
 - "road_blocked" looks at the next road only, so an agent walks up to a road
   that became blocked after it planned and only then turns round. Looking at
-  the whole remaining path is Phase 2's replanning trigger.
+  the whole remaining path is Phase 2's trigger (agents/coordinated.py);
+  this agent is kept as it is because it IS the independent-A* baseline.
 - No replanning for congestion: the agent queues at a full road for as long
   as it takes, even if a free detour exists. Its plan did take the congestion
   at PLANNING time into account (alpha in the cost function).
@@ -187,10 +191,12 @@ LIMITATIONS / KNOWN ISSUES
   not STRANDED), and every such timestep is counted as a wait step.
 - If a goal is not a shelter the agent stops there and waits; the engine only
   marks agents ARRIVED at shelter nodes (sim/engine.txt).
+- supports_shelter_admission is False: this agent cannot cope with a shelter
+  that refuses it, so it never runs with Simulation(shelters=...) (the
+  baselines count capacity violations instead, DD-014 / DD-027).
 - The position on the plan is found with plan.index(node), which assumes a
   plan without repeated nodes (true for bfs / ucs / astar). Phase 2's
-  space-time plans repeat nodes to express waiting and need their own
-  bookkeeping in the subclass.
+  CoordinatedAgent keeps a step index instead (agents/coordinated.txt).
 - replan_log grows by one record per replan event; an agent stranded for a
   whole run of 300 timesteps adds about 300 / retry_interval records.
 
@@ -201,3 +207,6 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass):
                      DEPENDS ON lists the _is_int helper imported from
                      agents/base.py. No behaviour change.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

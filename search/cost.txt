@@ -45,7 +45,9 @@ USED BY:    search/algorithms.py, tests/test_cost.py,
             tests/test_algorithms.py, agents/evacuee.py and sim/scenario.py
             (CostParams), tests/test_evacuee.py, tests/test_engine.py,
             tests/test_scenario.py.
-            Planned: Phase 2 space-time A* (must reuse edge_cost).
+            Phase 2: search/space_time.py (costs every move with edge_cost),
+            agents/coordinated.py and sim/scenario.py (CostParams),
+            tests/test_space_time.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -143,3 +145,6 @@ CHANGELOG
 2026-10-10  Aridhya  Phase 1 step 6 consistency pass: checked against the code
                      (signatures, defaults, raises, DEPENDS ON / USED BY); no
                      change needed.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

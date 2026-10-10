@@ -1,0 +1,52 @@
+FILE:   tests/test_priority.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for coordination/priority.py: vulnerable_first and PriorityOrder
+(distance to the hazard read through the view, caching per clock value, and
+the resulting deciding order in the engine).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_priority.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: coordination/priority.py, agents/base.py, env/environment.py,
+            env/graph.py, env/hazard.py, search/world_view.py,
+            sim/engine.py; numpy; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  strip()     p0 .. p4 on a line; p4 is a shelter
+  Idle        agent that records the order in which it decides
+  RiskView    stub view: risk 1 on chosen roads; counts the risk calls
+
+Tests
+  test_vulnerable_first
+  test_distance_to_the_nearest_hazardous_road
+  test_no_hazard_means_infinite_distance
+  test_hazard_is_re_read_only_when_the_clock_moves
+  test_reads_the_hazard_from_the_view_not_the_graph
+  test_the_engine_decides_nearest_to_the_hazard_first_then_vulnerable
+  test_validation
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_priority.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Only straight-line proximity is tested; it is the definition used.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

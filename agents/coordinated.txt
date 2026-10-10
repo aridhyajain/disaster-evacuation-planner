@@ -1,0 +1,146 @@
+FILE:   agents/coordinated.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+THE CYCLE OF A COORDINATED AGENT   (read this first)
+================================================================================
+perceive(obs)  clock and position; if the agent's last Move reached its
+               target, the plan's step index advances.
+decide()       if needs_replan() gives a reason (and a stranded agent's retry
+               time has come):
+                 1. RELEASE everything it holds: its road slots from now on
+                    (ReservationTable.release(id, from_time=now)) and its
+                    shelter place (ShelterRegistry.release(id)). Releasing
+                    first means its own old claims never block its new plan.
+                 2. goals = shelters.open_shelters(allowed goals). If there are
+                    none, the agent is STRANDED and the planner is NOT called
+                    (no_shelter_attempts += 1; retry after retry_interval).
+                 3. plan = space_time_astar(..., start_time=now).
+                 4. found: reserve every crossing of the plan and a place at
+                    plan.goal; AT_NODE. Not found: STRANDED, retry later.
+act()          Wait until the planned departure clock of the current step,
+               then Move to the next node of the plan. Every other case Waits.
+
+Agents decide in the engine's acting order, so with PriorityOrder the agent
+nearest the hazard plans and reserves first in every timestep.
+
+POSITION ON THE PLAN: a step index (step_index) that advances in perceive when
+the agent stands at the node its last Move was heading for. plan.index(node)
+is NOT used, because a space-time plan may visit a node twice.
+
+================================================================================
+REPLAN TRIGGERS   (methodology section 7; checked in this order)
+================================================================================
+"no_plan"         no plan (never planned, or the last attempt found none)
+"off_plan"        not at the plan's current node (a safeguard; never seen)
+"road_blocked"    ANY road from the current position to the goal is blocked
+                  in the agent's view (the Phase 1 agent only looks at the next
+                  road)
+"shelter_closed"  the agent no longer holds a place at plan.goal
+"off_schedule"    the planned departure clock has passed: the engine refused
+                  entry (only possible if a NON-reserving agent took the slot;
+                  never happens in an all-coordinated run)
+Methodology triggers that are NOT implemented, and why (DD-028):
+  "a higher-priority agent invalidates its reservation" - reservations are
+      never pre-empted, so this cannot happen;
+  "path cost exceeds the original estimate by a margin" - with reservations
+      the route is already deconflicted; not needed for the stress maps and
+      left out to avoid replanning churn.
+
+Counting (as EvacueeAgent, DD-017 / DD-020): plan_calls = planner calls;
+replan_events = planner calls after the first, split by reason in
+replans_by_reason; nodes_expanded_total sums SpaceTimeResult.nodes_expanded.
+An attempt with no open shelter does not call the planner and changes none of
+these counters; it is counted in no_shelter_attempts instead.
+
+================================================================================
+PURPOSE
+================================================================================
+The evacuee of the coordinated method (cooperative A* with a shared
+reservation table and shelter admission).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py, agents/evacuee.py (REASON_* constants,
+            ReplanRecord), agents/shelter.py (ShelterRegistry),
+            coordination/reservation.py (ReservationTable), env/graph.py,
+            search/cost.py (CostParams), search/space_time.py
+            (space_time_astar, SpaceTimeResult), search/world_view.py
+            (WorldView); math, numbers, collections.abc (stdlib).
+USED BY:    sim/scenario.py (spawn_coordinated_agents, build_scenario
+            coordinated=True), tests/test_coordinated.py,
+            tests/test_scenario.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants: REASON_SHELTER_CLOSED = "shelter_closed",
+           REASON_OFF_SCHEDULE = "off_schedule" (plus the Phase 1 reasons
+           imported from agents/evacuee.py).
+
+--- class CoordinatedAgent(Agent) -------------------------------------------------
+supports_shelter_admission = True (class attribute; DD-027)
+
+CoordinatedAgent(agent_id, start_node, graph, view, reservations, shelters,
+                 traversal_time, wait_cost, params=CostParams(), goals=None,
+                 mobility_class=0, retry_interval=5)
+  inputs:  graph           topology / lengths / positions ONLY (tested with a
+                           NoPeekGraph)
+           view            the agent's WorldView
+           reservations    the shared ReservationTable
+           shelters        the shared ShelterRegistry (the same object must be
+                           passed to Simulation(shelters=...))
+           traversal_time  (u, v) -> int, e.g. TraversalTimes (NOT the
+                           Environment, DD-016)
+           wait_cost       finite >= 0 (DD-026; spawn uses env.speed)
+           goals           shelters the agent may use (must be shelters of the
+                           registry); None = all
+           retry_interval  int >= 1
+  raises:  InvalidValueError for wrong types / ranges / goals;
+           UnknownNodeError for an unknown start node.
+
+Read-only properties: graph, reservations, shelters, params, wait_cost, goals,
+retry_interval, time, plan (SpaceTimeResult or None), step_index, next_node,
+next_departure.
+Counters (besides the four of Agent): failed_plan_calls (planner calls with
+no route), no_shelter_attempts, replan_log (list of ReplanRecord).
+
+perceive(obs), decide(), act() -> Action    see the box at the top
+needs_replan() -> str | None                pure; see the triggers above
+
+side effects: decide writes to the shared ReservationTable and
+ShelterRegistry; the agent never changes the world and draws no random numbers.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+sim = build_scenario("maps/city_grid_tight.json", 100, 7, coordinated=True)
+result = sim.run()                 # 0 capacity violations
+
+# by hand:
+agent = CoordinatedAgent(0, "a", env.graph, TrueWorldView(env), table, shelters,
+                         TraversalTimes.from_environment(env), env.speed)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Deliberate Waits are wait steps in the metrics (DD-017), like waits in front
+  of a full road. On the stress map the coordinated method still has far fewer
+  of them (about 2 per run against about 133 for independent A*).
+- Plans assume the view stays as it is; a road that becomes blocked later
+  forces a replan at the next node (an agent on a road finishes it, DD-012).
+- First come, first served: an agent that planned earlier keeps its slots and
+  its shelter place even if a later, higher-priority agent would like them.
+- A stranded agent holds no reservations, so its old places are free for
+  others; it retries every retry_interval timesteps.
+- Mixed populations (coordinated + Phase 1 agents) are possible by hand, but
+  Phase 1 agents do not reserve, so coordinated agents can then be refused
+  entry and replan "off_schedule"; Simulation(shelters=...) also requires every
+  agent to support admission.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

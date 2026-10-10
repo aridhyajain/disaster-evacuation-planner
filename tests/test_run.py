@@ -293,3 +293,51 @@ def test_runs_as_a_module() -> None:
     )
     assert done.returncode == 0, done.stderr
     assert "Disaster evacuation run" in done.stdout
+
+
+# ------------------------------------------------------------------ Phase 2: --coordinated, --vulnerable
+
+
+def test_coordinated_flag_runs_the_coordinated_method(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "c.json"
+    argv = ["--map", "city_grid_tight", "--agents", "100", "--seed", "7", "--coordinated",
+            "--json", str(target)]
+    assert main(argv) == 0
+    out = capsys.readouterr().out
+    assert "planner    coordinated, space-time A*, reservations, shelter admission" in out
+    assert "capacity violations    0 agents beyond capacity" in out
+    expected = build_scenario(REPO_ROOT / "maps" / "city_grid_tight.json", 100, 7,
+                              coordinated=True).run()
+    assert json.loads(target.read_text(encoding="utf-8")) == expected.to_dict()
+
+
+def test_vulnerable_option_reaches_the_scenario(tmp_path: Path) -> None:
+    target = tmp_path / "v.json"
+    assert main(SMALL + ["--vulnerable", "0.5", "--coordinated", "--json", str(target)]) == 0
+    expected = build_scenario(REPO_ROOT / "maps" / "tiny.json", 6, 1, max_steps=60,
+                              coordinated=True, vulnerable_share=0.5).run()
+    assert json.loads(target.read_text(encoding="utf-8")) == expected.to_dict()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--coordinated", "--static"],
+        ["--coordinated", "--planner", "ucs"],
+    ],
+)
+def test_coordinated_conflicts_are_reported(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(SMALL + argv) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error:") and "coordinated" in captured.err
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize("value", ["1.5", "-0.1", "half"])
+def test_bad_vulnerable_share_is_rejected(value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(SMALL + ["--vulnerable", value]) == 2
+    assert "--vulnerable" in capsys.readouterr().err

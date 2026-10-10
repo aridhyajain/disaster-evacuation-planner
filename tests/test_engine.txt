@@ -125,6 +125,18 @@ Tests - bad actions and invariants
                                             environment)
   test_invariant_status_must_match_the_bookkeeping
 
+Tests - shelter admission (Phase 2, DD-027)
+  Helpers: AdmissionRouteAgent (RouteAgent with supports_shelter_admission
+  True), two_shelters() (a - n - f; n has 1 place, f has 5).
+  test_without_a_registry_every_shelter_ends_the_journey     Phase 1 rule
+  test_an_agent_with_a_place_elsewhere_passes_through
+  test_a_full_shelter_refuses_a_walk_in
+  test_a_walk_in_is_admitted_to_a_free_place
+  test_starting_on_a_shelter_needs_admission_too
+  test_a_reservation_made_while_standing_at_the_shelter_admits_next_timestep
+  test_a_registry_needs_agents_that_support_admission
+  test_the_registry_must_match_the_map
+
 ================================================================================
 EXAMPLE USAGE
 ================================================================================
@@ -147,3 +159,5 @@ CHANGELOG
 2026-10-10  Aridhya  Phase 1 step 6 (consistency pass, rule b): one-line
                      docstrings added to the helper functions and stub-class
                      methods that had none. No test changed.
+2026-10-11  Ratul    Phase 2: shelter-admission tests added (Simulation(
+                     shelters=...)); the Phase 1 tests are unchanged.

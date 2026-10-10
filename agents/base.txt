@@ -51,8 +51,11 @@ USED BY:    agents/evacuee.py (also the private helper _is_int),
             tests/test_agent_base.py, tests/test_evacuee.py,
             tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py, tests/test_animate.py.
-            Planned: Phase 2 shelter / coordinated agents, Phase 3 responder
-            agents.
+            Phase 2: agents/coordinated.py (CoordinatedAgent, and _is_int),
+            coordination/priority.py (Agent, for the sort keys),
+            sim/scenario.py (Agent), tests/test_coordinated.py,
+            tests/test_priority.py, tests/test_shelter.py.
+            Planned: Phase 3 responder agents.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -112,8 +115,10 @@ Attributes (plain, public):
                           LEFT; the engine sets it to the far node when the
                           crossing is finished.
   status: AgentStatus     starts as AT_NODE
-  mobility_class: int     0 or 1. Not used in Phase 1: all agents move at the
-                          same speed. Phase 2 uses it for priority ordering.
+  mobility_class: int     0 or 1. All agents move at the same speed; it only
+                          feeds the priority ordering (Phase 2:
+                          coordination/priority.py). build_scenario's
+                          vulnerable_share sets it after spawning.
   view: WorldView         the agent's ONLY source of risk, congestion and
                           blocked roads
   plan_calls: int                     planner calls so far
@@ -125,6 +130,16 @@ Attributes (plain, public):
   The four counters start at 0 / {} and are maintained by the agent itself.
   They live on the base class because eval/metrics.py reads them from EVERY
   agent; a subclass that plans must keep them up to date.
+
+Class attribute (Phase 2, DD-027):
+  supports_shelter_admission: ClassVar[bool] = False
+                          A subclass sets it to True if it copes with a
+                          shelter that refuses it (it must replan, not wait
+                          at the shelter for ever). Simulation(shelters=...)
+                          accepts only such agents. True for
+                          agents/coordinated.CoordinatedAgent; False for
+                          EvacueeAgent (the baselines run without a
+                          registry).
 
 WHO WRITES WHAT
   The simulation engine writes  node  and switches  status  between AT_NODE,
@@ -168,7 +183,10 @@ LIMITATIONS / KNOWN ISSUES
   (TrueWorldView).
 - One action per agent per timestep. Phase 3's Broadcast will need a decision
   on whether an agent may move and broadcast in the same timestep.
-- mobility_class is stored and validated but has no effect in Phase 1.
+- mobility_class has no effect on movement; it is only a priority (methodology
+  section 11).
+- supports_shelter_admission is a declaration, not a check: the engine trusts
+  it.
 
 ================================================================================
 CHANGELOG
@@ -178,3 +196,7 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
                      lists viz/animate.py and tests/test_animate.py. No
                      behaviour change.
+2026-10-11  Ratul    Phase 2: class attribute supports_shelter_admission
+                     (ClassVar[bool], False) for Simulation(shelters=...).
+                     Additive; no existing behaviour changed. USED BY and the
+                     mobility_class notes updated.

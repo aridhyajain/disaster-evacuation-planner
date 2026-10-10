@@ -11,6 +11,7 @@ import pytest
 
 from agents.base import Action, Agent, AgentStatus, Move, Observation, Wait
 from agents.evacuee import EvacueeAgent, ReplanRecord
+from agents.shelter import ShelterAgent, ShelterRegistry
 from env.environment import Environment
 from env.graph import InvalidValueError, NodeType, RoadGraph, load_map
 from env.hazard import HazardModel, HazardParams
@@ -689,3 +690,118 @@ def test_invariant_status_must_match_the_bookkeeping() -> None:
     sim.agents[1].status = AgentStatus.ON_EDGE  # agent 1 is really waiting at a
     with pytest.raises(SimulationInvariantError, match="disagree"):
         sim.step()
+
+
+# ---------------------------------------------------------------------- shelter admission (Phase 2)
+
+
+class AdmissionRouteAgent(RouteAgent):
+    """RouteAgent that declares it copes with shelter refusal (for the admission tests)."""
+
+    supports_shelter_admission = True
+
+
+def two_shelters() -> RoadGraph:
+    """a - n - f in a line, one timestep each; 'n' (1 place) and 'f' (5 places) are shelters."""
+    g = RoadGraph("two_shelters")
+    g.add_node("a", 0.0, 0.0, NodeType.EXIT)
+    g.add_node("n", 1.0, 0.0, NodeType.SHELTER, 1)
+    g.add_node("f", 2.0, 0.0, NodeType.SHELTER, 5)
+    g.add_edge("a", "n", capacity=5)
+    g.add_edge("n", "f", capacity=5)
+    return g
+
+
+def test_without_a_registry_every_shelter_ends_the_journey() -> None:
+    env = make_env(two_shelters())
+    agents = [RouteAgent(0, "a", env, {"a": "n", "n": "f"}, [])]
+    sim = Simulation(env, agents, SimConfig(10))
+    sim.run()
+    assert arrival_times(sim) == {0: 1}
+    assert sim.metrics.arrivals()[0][1] == "n"  # Phase 1: the first shelter reached
+    assert sim.shelters is None
+
+
+def test_an_agent_with_a_place_elsewhere_passes_through() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    shelters.reserve(0, "f")
+    agents = [AdmissionRouteAgent(0, "a", env, {"a": "n", "n": "f"}, [])]
+    sim = Simulation(env, agents, SimConfig(10), shelters=shelters)
+    summaries = run_all(sim)
+    assert sim.metrics.arrivals() == {0: (2, "f")}
+    assert summaries[1].arrived == () and summaries[2].arrived == (0,)
+    assert shelters.loads() == {"n": 0, "f": 1}
+    assert sim.shelters is shelters
+
+
+def test_a_full_shelter_refuses_a_walk_in() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    shelters.reserve(9, "n")  # the only place at n belongs to someone else
+    log: list[Any] = []
+    agents = [AdmissionRouteAgent(0, "a", env, {"a": "n"}, log)]
+    sim = Simulation(env, agents, SimConfig(6), shelters=shelters)
+    run_all(sim)
+    assert sim.metrics.arrivals() == {}
+    assert agents[0].status is AgentStatus.AT_NODE and agents[0].node == "n"
+    result = sim.result()
+    assert result.shelter_capacity_violations == 0 and result.n_arrived == 0
+
+
+def test_a_walk_in_is_admitted_to_a_free_place() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    agents = [AdmissionRouteAgent(i, "a", env, {"a": "n", "n": "f"}, []) for i in range(3)]
+    sim = Simulation(env, agents, SimConfig(10), shelters=shelters)
+    sim.run()
+    # n has one place: the lowest id gets it; the others pass through to f.
+    assert sim.metrics.arrivals() == {0: (1, "n"), 1: (2, "f"), 2: (2, "f")}
+    assert sim.result().shelter_capacity_violations == 0
+
+
+def test_starting_on_a_shelter_needs_admission_too() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    agents = [AdmissionRouteAgent(i, "n", env, {"n": "f"}, []) for i in range(2)]
+    sim = Simulation(env, agents, SimConfig(10), shelters=shelters)
+    assert agents[0].status is AgentStatus.ARRIVED  # the one free place, time 0
+    assert agents[1].status is AgentStatus.AT_NODE
+    sim.run()
+    assert sim.metrics.arrivals() == {0: (0, "n"), 1: (1, "f")}
+
+
+def test_a_reservation_made_while_standing_at_the_shelter_admits_next_timestep() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    shelters.reserve(9, "n")
+    agent = AdmissionRouteAgent(0, "a", env, {"a": "n"}, [])
+    sim = Simulation(env, [agent], SimConfig(10), shelters=shelters)
+    sim.step()
+    sim.step()  # clock 1: at n, not admitted (n is reserved for agent 9)
+    assert agent.status is AgentStatus.AT_NODE
+    shelters.release(9)
+    shelters.reserve(0, "n")
+    summary = sim.step()  # clock 2: admitted in the arrivals phase
+    assert summary.arrived == (0,) and sim.metrics.arrivals() == {0: (2, "n")}
+
+
+def test_a_registry_needs_agents_that_support_admission() -> None:
+    env = make_env(two_shelters())
+    shelters = ShelterRegistry.from_graph(env.graph)
+    with pytest.raises(InvalidValueError, match="does not support shelter admission"):
+        Simulation(env, [evacuee(env, 0, "a")], SimConfig(), shelters=shelters)
+    with pytest.raises(InvalidValueError, match="does not support shelter admission"):
+        Simulation(env, [RouteAgent(0, "a", env, {}, [])], SimConfig(), shelters=shelters)
+    assert not EvacueeAgent.supports_shelter_admission
+    assert not Agent.supports_shelter_admission
+
+
+def test_the_registry_must_match_the_map() -> None:
+    env = make_env(two_shelters())
+    wrong = ShelterRegistry([ShelterAgent("n", 1)])
+    agents = [AdmissionRouteAgent(0, "a", env, {}, [])]
+    with pytest.raises(InvalidValueError, match="one shelter agent per shelter"):
+        Simulation(env, agents, SimConfig(), shelters=wrong)
+    with pytest.raises(InvalidValueError, match="ShelterRegistry"):
+        Simulation(env, agents, SimConfig(), shelters={"n": 1})  # type: ignore[arg-type]

@@ -1,0 +1,152 @@
+FILE:   search/space_time.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+THE SEARCH IN ONE PARAGRAPH   (read this first)
+================================================================================
+Cooperative A* (methodology section 4). A state is (node, t). From (u, t):
+  * WAIT:  (u, t) -> (u, t + 1), cost wait_cost (>= 0);
+  * MOVE:  (u, t) -> (v, t + T), T = traversal_time(u, v), cost
+           edge_cost(graph, u, v, view, params), allowed only if the view does
+           not call the road blocked (DD-008) AND
+           reservations.can_cross(u, v, t, T), i.e. every slot t .. t+T-1 of
+           the road has room (DD-012).
+The heuristic is straight_line_heuristic to the goals of the search (DD-009).
+It stays admissible and consistent: a move costs >= its length >= the
+straight-line distance, and a wait costs >= 0 and does not change h.
+
+This is a SEPARATE function (DD-011): bfs / ucs / astar are unchanged and have
+no reservations parameter.
+
+FINITE STATE SPACE. L = max(start_time, reservations.end_time()). From clock L
+on nothing is reserved, and the view does not change during one call, so every
+clock >= L offers exactly the same moves. All states (node, t >= L) are merged
+into the canonical state (node, L); the real clock of the cheapest way found to
+it is kept (so the timing of the plan is exact), and waits are generated only
+for t < L. Hence the search always terminates and "no path" means a goal is
+unreachable at ANY time (not that a horizon was too short). With an empty table
+and start_time 0 the search is exactly astar: same path, same nodes_expanded
+(tested on every node of tiny, campus and city_grid).
+
+================================================================================
+HOW THE TIMING TRAVELS NEXT TO THE PATH   (DD-025)
+================================================================================
+SpaceTimeResult is a SearchResult (frozen dataclass subclass) with extra fields:
+
+  path         the nodes in visiting order; a node is NOT repeated to express
+               waiting (a plan may still revisit a node later, after a move)
+  arrivals     arrivals[i] = clock at which the agent stands at path[i];
+               arrivals[0] = start_time
+  departures   departures[i] = clock at which it enters road path[i] ->
+               path[i+1]; len(departures) = len(path) - 1
+  wait_steps   sum(departures[i] - arrivals[i])
+  cost         sum of edge_cost over the roads of path - the SAME meaning as
+               for bfs / ucs / astar (DD-011), so costs stay comparable
+  search_cost  the objective that was minimised: cost + wait_cost * wait_steps
+  start_time   the clock the search started from
+
+Derived: arrival_time (= arrivals[-1] or None), crossings() -> list of
+(u, v, start, duration) with start = departures[i] and duration =
+arrivals[i+1] - departures[i] = the traversal time. Reserving every crossing
+reserves exactly the slots the engine will count.
+
+No path: path None, goal None, cost and search_cost inf, arrivals and
+departures (), wait_steps 0.
+
+================================================================================
+PURPOSE
+================================================================================
+The time-expanded planner of the coordinated agents, plus TraversalTimes, the
+static road timing handed to agents instead of the Environment (DD-016).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: coordination/reservation.py (ReservationTable), env/environment.py
+            (Environment, for TraversalTimes.from_environment), env/graph.py,
+            search/algorithms.py (SearchResult, _prepare,
+            straight_line_heuristic), search/cost.py (CostParams, edge_cost),
+            search/world_view.py (WorldView); heapq, math, numbers,
+            dataclasses, collections.abc (stdlib).
+USED BY:    agents/coordinated.py, sim/scenario.py (TraversalTimes),
+            tests/test_space_time.py, tests/test_coordinated.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class SpaceTimeResult(SearchResult) -----------------------------------------
+Fields and properties: see the box above. found, path, cost, nodes_expanded and
+goal behave as in SearchResult.
+
+--- class TraversalTimes ----------------------------------------------------------
+TraversalTimes(times: dict[edge_key, int >= 1])
+  Callable (u, v) -> int, either order. Raises InvalidValueError for a time
+  that is not an int >= 1, UnknownEdgeError for an unknown road when called.
+TraversalTimes.from_environment(env) -> TraversalTimes
+  env.traversal_time of every road, copied once (speed and lengths are static).
+
+--- space_time_astar(graph, start, goals, view, params, *, reservations,
+                     traversal_time, start_time, wait_cost) -> SpaceTimeResult
+  inputs:  graph           topology, lengths and positions ONLY (never hazard,
+                           occupancy, congestion or capacity; tested with a
+                           NoPeekGraph)
+           start           the node the agent stands at
+           goals           node ids; None = graph.shelters(); same checks as
+                           the Phase 1 searches (empty / string / unknown raise)
+           view            WorldView: risk, congestion, is_blocked
+           params          CostParams
+           reservations    ReservationTable (READ ONLY here)
+           traversal_time  callable (u, v) -> int >= 1
+           start_time      int >= 0, the current clock
+           wait_cost       finite number >= 0, cost of one timestep of waiting
+                           in edge_cost units (DD-026: the agents use
+                           env.speed)
+  output:  SpaceTimeResult (see above)
+  raises:  InvalidValueError  wrong types / ranges, empty goals, a traversal
+                              time that is not an int >= 1, a view value
+                              outside [0, 1]
+           UnknownNodeError   start or a goal not in the graph
+  side effects: none.
+
+  nodes_expanded (DD-010 for states): (node, timestep) states taken off the
+  frontier and expanded, each at most once; stale heap entries and the goal
+  state that ends the search are not counted. For no path it is the number of
+  canonical states reachable from the start.
+
+  Ties in f are broken first-in-first-out, as in the Phase 1 searches.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from search.space_time import TraversalTimes, space_time_astar
+
+times = TraversalTimes.from_environment(env)
+plan = space_time_astar(env.graph, "r3c4", None, TrueWorldView(env), CostParams(),
+                        reservations=table, traversal_time=times,
+                        start_time=env.time, wait_cost=env.speed)
+for u, v, start, duration in plan.crossings():
+    table.reserve_crossing(agent_id, u, v, start, duration)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The view is read as it is NOW and assumed constant over the plan: no
+  prediction of hazard spread or of future congestion of non-reserving agents.
+  The edge cost of a future move uses today's congestion.
+- Optimal for the objective edge costs + wait_cost * waits, not for arrival
+  time. With wait_cost = speed a timestep of waiting costs as much as a free
+  road that takes one timestep, so the two are close (DD-026).
+- Worst-case state count is (number of nodes) x (L - start_time + 1). An
+  unreachable goal makes the search expand all of them; on city_grid
+  (100 nodes) with L around 20 this is a few thousand states.
+- Optimality assumes the view is symmetric in (u, v) and does not change during
+  the call, as for the Phase 1 searches.
+- Imports _prepare from search/algorithms.py (a private helper of the same
+  package) so that argument checks are identical for all planners.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2): space_time_astar,
+                   SpaceTimeResult, TraversalTimes.

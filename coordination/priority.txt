@@ -1,0 +1,84 @@
+FILE:   coordination/priority.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+Sort keys for the acting order of the agents, i.e. the PRIORITY ORDER of the
+methodology (section 4): "Agents are ordered by priority (proximity to hazard,
+then mobility class, with vulnerable agents given precedence)."
+
+The keys plug into the engine's existing hook Simulation(order_key=...)
+(sim/engine.txt, DD-012): the key is evaluated once per timestep after the
+arrivals and ties go to the lower agent_id. Every agent decides in that order,
+so for coordinated agents it is also the order in which plans claim the
+reservation table and the shelter places: the agent nearest the hazard plans
+first.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py (Agent), env/graph.py (RoadGraph, NodeId,
+            InvalidValueError), search/world_view.py (WorldView); math,
+            collections.abc (stdlib).
+USED BY:    sim/scenario.py (default order of a coordinated scenario),
+            tests/test_priority.py, tests/test_scenario.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- vulnerable_first(agent: Agent) -> int ----------------------------------------
+-agent.mobility_class: vulnerable agents (class 1) before normal ones (class 0).
+The example of HANDOFF.md section 4. Usable on its own as an order_key.
+
+--- class PriorityOrder -----------------------------------------------------------
+PriorityOrder(graph: RoadGraph, view: WorldView, clock: Callable[[], int])
+  inputs:  graph  roads and node positions (topology / geometry only)
+           view   where the hazard is read (e.g. TrueWorldView(env)); hazard is
+                  NEVER read from the graph (DD-006)
+           clock  returns the current clock (e.g. lambda: env.time)
+  raises:  InvalidValueError for a wrong argument type.
+
+hazard_distance(node) -> float
+  Straight-line distance from node to the nearest END NODE of a road whose
+  view.risk is > 0; math.inf while no road is hazardous; 0.0 at a hazardous
+  road. The set of hazardous nodes is re-read from the view once per clock
+  value, and each node's distance is cached for that clock value.
+
+__call__(agent) -> tuple[float, int]
+  (hazard_distance(agent.node), -agent.mobility_class). Smaller sorts first:
+  nearest to the hazard first; at equal distance vulnerable first; then the
+  engine's tie-break, the lower agent_id.
+
+side effects: reads the view (risk of every road, once per clock value); no
+writes, no randomness.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from coordination.priority import PriorityOrder, vulnerable_first
+
+key = PriorityOrder(env.graph, TrueWorldView(env), lambda: env.time)
+sim = Simulation(env, agents, SimConfig(), order_key=key)
+sim2 = build_scenario("maps/campus.json", 50, 1, order_key=vulnerable_first)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Proximity is the straight-line distance to the nearest end of a hazardous
+  road, not a network distance and not weighted by the hazard level.
+- Distance is continuous, so mobility class only breaks exact ties in
+  distance (e.g. agents at the same node or on a grid). This is the
+  methodology's order taken literally ("proximity, then mobility class"); for
+  "vulnerable first, then proximity" use a key such as
+  lambda a: (-a.mobility_class, key.hazard_distance(a.node)).
+- An agent ON_EDGE is ranked by the node it left (it does not decide anyway).
+- Priority decides who plans FIRST in a timestep. It does not let a
+  high-priority agent take over slots that another agent already holds
+  (DD-028).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

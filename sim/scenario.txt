@@ -1,6 +1,7 @@
 FILE:   sim/scenario.py
-PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
-AUTHOR: Aridhya
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics);
+        extended in Phase 2 (coordinated scenarios, order_key, mobility)
+AUTHOR: Aridhya (Phase 1), Ratul (Phase 2 extension)
 
 ================================================================================
 RANDOMNESS   (read this first)
@@ -16,6 +17,16 @@ A scenario has ONE seed. It is split into two INDEPENDENT streams:
              and drives the hazard spread of every timestep.
   agent_rng  SPAWNING ONLY. It picks the agents' start nodes, with one
              rng.integers call.
+
+PHASE 2 adds a THIRD stream, used only when vulnerable_share > 0:
+
+    mobility_rng(seed) = default_rng(SeedSequence(seed).spawn(3)[2])
+
+  The first two children of spawn(3) are exactly env_seq and agent_seq of
+  spawn(2) (tested), so adding the third stream changes no existing
+  scenario (DD-015). It draws rng.random(n_agents) once; agent i is
+  vulnerable iff its draw < vulnerable_share. With vulnerable_share = 0
+  (the default) the stream is not even created.
 
 Guarantee (tested in tests/test_scenario.py): THE SAME SEED GIVES THE
 IDENTICAL HAZARD HISTORY whatever the planner, the replan flag, the cost
@@ -35,6 +46,12 @@ and no command-line entry point here.
 The two baselines that need no extra code:
   independent A*   build_scenario(..., planner="astar", replan=True)
   static routes    build_scenario(..., replan=False)
+The coordinated method (Phase 2, DD-029):
+  coordinated      build_scenario(..., coordinated=True)
+                   same map, same fire, same start nodes; CoordinatedAgent
+                   evacuees sharing one ReservationTable and one
+                   ShelterRegistry, Simulation(shelters=registry) and, unless
+                   order_key is given, PriorityOrder as the acting order.
 
 ================================================================================
 DEPENDS ON / USED BY
@@ -47,16 +64,29 @@ DEPENDS ON: agents/evacuee.py (EvacueeAgent), env/environment.py
             (TrueWorldView), sim/engine.py (SimConfig, Simulation);
             numpy (third party); collections.abc, pathlib, types, typing
             (stdlib).
+            Phase 2: agents/base.py (Agent), agents/coordinated.py
+            (CoordinatedAgent), agents/shelter.py (ShelterRegistry),
+            coordination/priority.py (PriorityOrder),
+            coordination/reservation.py (ReservationTable),
+            search/space_time.py (TraversalTimes); math, numbers (stdlib).
 USED BY:    sim/run.py (command-line entry point), eval/quick_compare.py,
             tests/test_scenario.py, tests/test_run.py, tests/test_animate.py.
-            Planned: Phase 2 evaluation harness (spawn_agents,
-            scenario_rngs).
+            eval/harness.py (build_scenario), tests/test_coordinated.py,
+            tests/test_harness.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
 ================================================================================
-Constant:  PLANNERS   read-only mapping (MappingProxyType)
+Constants: PLANNERS   read-only mapping (MappingProxyType)
                       {"bfs": bfs, "ucs": ucs, "astar": astar}
+                      (unchanged: space-time A* does not share the
+                      signature, so it is selected by coordinated=True)
+           COORDINATED_LABEL = "coordinated"   the planner label of a
+                      coordinated run (SimConfig / RunResult.planner)
+
+--- mobility_rng(seed: int) -> Generator   (Phase 2) ----------------------------
+The third stream described at the top. InvalidValueError for a seed that
+is not an int >= 0.
 
 --- scenario_rngs(seed: int) -> tuple[Generator, Generator] ------------------------
 Returns (env_rng, agent_rng) as described at the top.
@@ -88,6 +118,21 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
                               env.rng; no non-shelter node to spawn at;
                               anything EvacueeAgent rejects
   side effects: advances rng. Never touches env.rng, the hazards or occupancy.
+  (Phase 2: the start-node draw is the private helper _start_nodes, shared
+  with spawn_coordinated_agents; the draw itself is unchanged.)
+
+--- spawn_coordinated_agents(env, n_agents, rng, reservations, shelters,
+                             cost_params=CostParams(), goals=None,
+                             retry_interval=5, wait_cost=None)
+                             -> list[CoordinatedAgent]   (Phase 2) -------------
+Creates n_agents CoordinatedAgent (ids 0 .. n-1) with EXACTLY the start nodes
+spawn_agents would draw from the same Generator state (same single
+rng.integers call). All share reservations and shelters; each gets its own
+TrueWorldView(env), env.graph as topology reference and
+TraversalTimes.from_environment(env) as road timing (not the environment,
+DD-016). wait_cost None means env.speed (DD-026).
+  raises:  as spawn_agents, plus anything CoordinatedAgent rejects.
+  side effects: advances rng; [] and no draw for n_agents = 0.
 
 --- build_scenario(map_path_or_graph, n_agents: int, seed: int,
                    hazard_type: HazardType = HazardType.FIRE,
@@ -97,7 +142,10 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
                    cost_params: CostParams = CostParams(),
                    replan: bool = True, max_steps: int = 300,
                    cutoff: int | None = None,
-                   speed: float | None = None) -> Simulation --------------------
+                   speed: float | None = None,
+                   order_key=None, coordinated: bool = False,
+                   vulnerable_share: float = 0.0,
+                   wait_cost: float | None = None) -> Simulation ---------------
   inputs:  map_path_or_graph  path of a JSON map (str or Path), or a RoadGraph.
                               A RoadGraph is COPIED: the caller's graph is
                               never changed by the scenario. Path and graph
@@ -120,10 +168,25 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
            max_steps, cutoff  see SimConfig (sim/engine.txt)
            speed              length units per timestep; None = median road
                               length (env/environment.txt)
+           order_key          (Phase 2) acting-order key for the Simulation;
+                              None = ascending agent_id for the baselines
+                              and PriorityOrder for coordinated=True
+           coordinated        (Phase 2) True = the coordinated method (see
+                              PURPOSE). Requires planner="astar" and
+                              replan=True. config.planner is then
+                              "coordinated".
+           vulnerable_share   (Phase 2) probability in [0, 1] that an agent
+                              has mobility_class 1 (third stream); 0 = none
+           wait_cost          (Phase 2, coordinated only) cost of one
+                              timestep of waiting; None = env.speed
   output:  Simulation at clock 0. sim.config carries seed and planner (the
            name), so they appear in the RunResult. sim.env is the Environment,
            sim.agents the evacuees.
-  raises:  InvalidValueError   unknown planner name; bad seed, n_agents,
+  raises:  InvalidValueError   unknown planner name; coordinated with another
+                               planner or replan=False; coordinated not a
+                               bool; order_key not callable;
+                               vulnerable_share outside [0, 1]; wait_cost
+                               without coordinated; bad seed, n_agents,
                                n_ignitions (also more than there are roads),
                                hazard_type, hazard_params, max_steps, cutoff
                                or speed
@@ -136,7 +199,13 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
     3. Environment(graph, HazardModel(params), env_rng, speed)
     4. ignite (env_rng, or the given roads)
     5. spawn_agents(env, n_agents, agent_rng, ...)
-    6. Simulation(env, agents, SimConfig(max_steps, cutoff, seed, planner))
+       (coordinated: ShelterRegistry.from_graph(graph), then
+       spawn_coordinated_agents(env, n_agents, agent_rng,
+       ReservationTable(graph), registry, ...))
+       then, only if vulnerable_share > 0: mobility classes from
+       mobility_rng(seed)
+    6. Simulation(env, agents, SimConfig(max_steps, cutoff, seed, planner),
+                  order_key=order_key, shelters=registry or None)
 
 ================================================================================
 EXAMPLE USAGE
@@ -149,6 +218,7 @@ print(result.to_dict())
 
 static = build_scenario("maps/campus.json", 50, 2026, replan=False).run()   # same fire
 fixed = build_scenario("maps/tiny.json", 10, 1, ignition_edges=[("d", "e")])
+coord = build_scenario("maps/city_grid_tight.json", 100, 7, coordinated=True).run()
 
 ================================================================================
 LIMITATIONS / KNOWN ISSUES
@@ -159,7 +229,9 @@ LIMITATIONS / KNOWN ISSUES
   the caller's job) or build the agents by hand.
 - Start nodes are uniform over ALL non-shelter nodes, not only EXIT nodes, and
   there is no population weighting.
-- Every agent has mobility_class 0.
+- Every agent has mobility_class 0 unless vulnerable_share > 0.
+- A scenario is all baseline agents or all coordinated agents; mixed
+  populations have to be built by hand.
 - The start nodes for (seed, n) are not guaranteed to be a prefix of those for
   (seed, n + 1): they come from one vectorised draw.
 - The random streams depend on numpy's default_rng / SeedSequence. A numpy
@@ -190,3 +262,9 @@ CHANGELOG
                      identical runs. USED BY corrected (tests/test_quick_compare
                      does not import this module). Code: whitespace fix and one
                      docstring sentence only; no behaviour change in this file.
+2026-10-11  Ratul    Phase 2: build_scenario gains order_key, coordinated,
+                     vulnerable_share and wait_cost (all defaulted: the defaults
+                     give exactly the Phase 1 scenarios, tested);
+                     spawn_coordinated_agents, mobility_rng, COORDINATED_LABEL;
+                     the start-node draw moved into the shared helper
+                     _start_nodes (same draw). Recorded in HANDOFF.md (rule g).

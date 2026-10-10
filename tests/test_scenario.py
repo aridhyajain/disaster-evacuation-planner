@@ -10,7 +10,11 @@ import numpy as np
 import pytest
 
 from agents.base import AgentStatus
+from agents.coordinated import CoordinatedAgent
 from agents.evacuee import EvacueeAgent
+from agents.shelter import ShelterRegistry
+from coordination.priority import PriorityOrder
+from coordination.reservation import ReservationTable
 from env.environment import Environment
 from env.graph import (
     EdgeKey,
@@ -25,7 +29,14 @@ from search.algorithms import astar, bfs, ucs
 from search.cost import CostParams
 from search.world_view import TrueWorldView
 from sim.engine import SimConfig, Simulation, StepSnapshot
-from sim.scenario import PLANNERS, build_scenario, scenario_rngs, spawn_agents
+from sim.scenario import (
+    PLANNERS,
+    build_scenario,
+    mobility_rng,
+    scenario_rngs,
+    spawn_agents,
+    spawn_coordinated_agents,
+)
 
 MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
 TINY = MAPS_DIR / "tiny.json"
@@ -475,3 +486,117 @@ def test_invariants_hold_across_seeded_scenarios() -> None:
         totals["arrived"] += result.n_arrived
     # The batch really exercised queueing, replanning, trapped agents and arrivals.
     assert all(count > 0 for count in totals.values()), totals
+
+
+# ---------------------------------------------------------------------- Phase 2 additions
+
+
+def test_mobility_rng_is_the_third_child_and_leaves_the_first_two_alone() -> None:
+    for seed in (0, 1, 2026):
+        children = np.random.SeedSequence(seed).spawn(3)
+        env_rng, agent_rng = scenario_rngs(seed)
+        assert env_rng.random(4).tolist() == np.random.default_rng(children[0]).random(4).tolist()
+        assert agent_rng.random(4).tolist() == np.random.default_rng(children[1]).random(4).tolist()
+        assert mobility_rng(seed).random(4).tolist() == (
+            np.random.default_rng(children[2]).random(4).tolist()
+        )
+    with pytest.raises(InvalidValueError, match="seed"):
+        mobility_rng(-1)
+
+
+def test_spawn_coordinated_agents_uses_the_same_start_nodes() -> None:
+    env, _ = env_and_rng(CITY)
+    plain = spawn_agents(env, 30, scenario_rngs(5)[1])
+    shelters = ShelterRegistry.from_graph(env.graph)
+    table = ReservationTable(env.graph)
+    coordinated = spawn_coordinated_agents(env, 30, scenario_rngs(5)[1], table, shelters)
+    assert [a.node for a in coordinated] == [a.node for a in plain]
+    assert [a.agent_id for a in coordinated] == list(range(30))
+    assert all(isinstance(a, CoordinatedAgent) for a in coordinated)
+    assert all(a.reservations is table and a.shelters is shelters for a in coordinated)
+    assert all(a.wait_cost == env.speed for a in coordinated)
+    assert spawn_coordinated_agents(env, 0, scenario_rngs(5)[1], table, shelters) == []
+    custom = spawn_coordinated_agents(env, 2, scenario_rngs(5)[1], table, shelters, wait_cost=0.5)
+    assert all(a.wait_cost == 0.5 for a in custom)
+    with pytest.raises(InvalidValueError, match="Generator"):
+        spawn_coordinated_agents(env, 2, env.rng, table, shelters)
+
+
+def env_and_rng(path: Path) -> tuple[Environment, np.random.Generator]:
+    """A fresh FIRE environment on the map at ``path`` and its env Generator."""
+    graph = load_map(path)
+    env_rng, _ = scenario_rngs(0)
+    return Environment(graph, HazardModel(HazardParams.for_type(HazardType.FIRE)), env_rng), env_rng
+
+
+def test_coordinated_scenario_is_wired_together() -> None:
+    sim = build_scenario(CITY, 20, 4, coordinated=True)
+    assert sim.config.planner == "coordinated"
+    assert isinstance(sim.shelters, ShelterRegistry)
+    assert all(isinstance(a, CoordinatedAgent) for a in sim.agents)
+    assert all(a.shelters is sim.shelters for a in sim.agents)  # type: ignore[attr-defined]
+    assert len({id(a.reservations) for a in sim.agents}) == 1  # type: ignore[attr-defined]
+    assert isinstance(sim._order_key, PriorityOrder)
+    assert sim.run().planner == "coordinated"
+
+
+def test_coordinated_needs_astar_with_replanning() -> None:
+    with pytest.raises(InvalidValueError, match="coordinated"):
+        build_scenario(TINY, 3, 0, coordinated=True, planner="ucs")
+    with pytest.raises(InvalidValueError, match="coordinated"):
+        build_scenario(TINY, 3, 0, coordinated=True, replan=False)
+    with pytest.raises(InvalidValueError, match="coordinated must be a bool"):
+        build_scenario(TINY, 3, 0, coordinated=1)  # type: ignore[arg-type]
+    with pytest.raises(InvalidValueError, match="wait_cost"):
+        build_scenario(TINY, 3, 0, wait_cost=1.0)
+
+
+def test_order_key_is_passed_to_the_simulation() -> None:
+    def key(agent: Any) -> int:
+        return -agent.agent_id
+
+    assert build_scenario(TINY, 3, 0, order_key=key)._order_key is key
+    assert build_scenario(TINY, 3, 0)._order_key is None  # Phase 1 default
+    assert build_scenario(TINY, 3, 0, coordinated=True, order_key=key)._order_key is key
+    with pytest.raises(InvalidValueError, match="order_key"):
+        build_scenario(TINY, 3, 0, order_key=5)  # type: ignore[arg-type]
+
+
+def test_order_key_changes_a_baseline_run_only_through_the_acting_order() -> None:
+    default = build_scenario(CITY, 80, 2).run()
+    reverse = build_scenario(CITY, 80, 2, order_key=lambda a: -a.agent_id).run()
+    assert default.n_agents == reverse.n_agents
+    assert default.total_plan_calls == reverse.total_plan_calls  # same plans at clock 0
+
+
+@pytest.mark.parametrize("coordinated", [False, True])
+def test_vulnerable_share_marks_agents_from_the_third_stream(coordinated: bool) -> None:
+    base = build_scenario(CITY, 200, 9, coordinated=coordinated)
+    half = build_scenario(CITY, 200, 9, coordinated=coordinated, vulnerable_share=0.5)
+    every = build_scenario(CITY, 200, 9, coordinated=coordinated, vulnerable_share=1.0)
+    assert all(a.mobility_class == 0 for a in base.agents)
+    assert all(a.mobility_class == 1 for a in every.agents)
+    expected = (mobility_rng(9).random(200) < 0.5).astype(int).tolist()
+    assert [a.mobility_class for a in half.agents] == expected
+    assert 60 < sum(expected) < 140
+    # Same start nodes and the same fire whatever the share.
+    assert [a.node for a in half.agents] == [a.node for a in base.agents]
+    assert half.env.graph.edges() == base.env.graph.edges()
+    assert [half.env.graph.hazard(*k) for k in half.env.graph.edges()] == [
+        base.env.graph.hazard(*k) for k in base.env.graph.edges()
+    ]
+
+
+@pytest.mark.parametrize("share", [-0.1, 1.5, float("nan"), True, "0.5"])
+def test_vulnerable_share_validation(share: Any) -> None:
+    with pytest.raises(InvalidValueError, match="vulnerable_share"):
+        build_scenario(TINY, 3, 0, vulnerable_share=share)
+
+
+def test_phase_1_scenarios_are_unchanged_by_the_new_parameters() -> None:
+    for planner in ("bfs", "ucs", "astar"):
+        explicit = build_scenario(
+            CAMPUS, 30, 3, planner=planner, order_key=None, coordinated=False,
+            vulnerable_share=0.0, wait_cost=None,
+        ).run()
+        assert explicit == build_scenario(CAMPUS, 30, 3, planner=planner).run()

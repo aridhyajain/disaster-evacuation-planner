@@ -49,8 +49,10 @@ USED BY:    search/cost.py, search/algorithms.py, agents/base.py (every
             (tests/test_agent_base.py and tests/test_evacuee.py do not import
             this module: they define their own stub views, which is exactly
             what the protocol allows.)
-            Planned: Phase 2 space-time A*, Phase 3 BeliefWorldView
-            (uncertainty/).
+            Phase 2: search/space_time.py, agents/coordinated.py,
+            coordination/priority.py (reads risk through a view),
+            tests/test_coordinated.py, tests/test_priority.py.
+            Planned: Phase 3 BeliefWorldView (uncertainty/).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -147,3 +149,6 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
                      corrected (tests/test_evacuee.py uses a stub view and does
                      not import this module). No behaviour change.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

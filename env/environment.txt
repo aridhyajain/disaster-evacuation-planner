@@ -90,8 +90,10 @@ USED BY:    tests/test_environment.py, search/world_view.py (TrueWorldView),
             tests/test_algorithms.py, sim/engine.py, sim/scenario.py,
             tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py.
-            Planned: Phase 2 space-time A* (traversal_time), evaluation
-            harness (copy).
+            Phase 2: search/space_time.py (TraversalTimes.from_environment
+            copies traversal_time for every road, so agents never hold the
+            environment), sim/scenario.py, tests/test_space_time.py,
+            tests/test_coordinated.py, tests/test_priority.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -254,3 +256,6 @@ CHANGELOG
                      resolved, DD-023); "visualisation" removed from the planned
                      users (it reads snapshots, not the Environment). No code
                      change in this file.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

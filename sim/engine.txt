@@ -1,6 +1,7 @@
 FILE:   sim/engine.py
-PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
-AUTHOR: Aridhya
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics);
+        extended in Phase 2 (shelter admission)
+AUTHOR: Aridhya (Phase 1), Ratul (Phase 2 extension)
 
 ================================================================================
 ONE TIMESTEP   (read this first; this resolves open item OI-001, see DD-012)
@@ -12,6 +13,12 @@ timestep of the current clock value t in FIVE PHASES, always in this order:
                  reach 0 leave their road (env.leave_edge) and stand at the
                  far node. If that node is a shelter the agent is ARRIVED and
                  its arrival (time t, shelter) is recorded; otherwise AT_NODE.
+                 WITH A SHELTER REGISTRY (Phase 2, DD-027) every arriving
+                 agent becomes AT_NODE first; then every AT_NODE agent that
+                 stands at a shelter node (just arrived, or already there),
+                 by ascending id, is ARRIVED (time t) only if
+                 shelters.admits(id, node); a refused agent stays AT_NODE
+                 (it passes through, or replans in phase 2).
   2. DECIDE      For every AT_NODE or STRANDED agent, in acting order:
                  perceive(Observation(t, node)), then decide().
                  ALL agents decide before ANY agent moves, so everybody plans
@@ -58,7 +65,8 @@ TIME ACCOUNTING
     equal to the sum of the traversal times of its roads: it enters the first
     road in timestep 0, and each crossing of T timesteps moves the clock by T.
   * An agent that starts on a shelter node is ARRIVED at construction with
-    evacuation time 0.
+    evacuation time 0 (with a shelter registry: only if that shelter admits
+    it; a refused one stays AT_NODE).
   * steps_run is the number of timesteps simulated. When everybody arrives,
     steps_run = worst evacuation time + 1, because the timestep in which the
     last agent arrives is simulated in full.
@@ -77,9 +85,18 @@ WHAT IS A WAIT STEP
   STRANDED agents are not waiting in this sense (they have no road to wait
   for) and ON_EDGE agents are travelling.
 
-SHELTERS (Phase 1): a shelter accepts everybody. Arriving at ANY shelter node
-ends the journey; loads are only counted (eval/metrics.txt). Phase 2 will
-enforce admission.
+SHELTERS. Default (shelters=None, Phase 1 rule, unchanged): a shelter accepts
+everybody. Arriving at ANY shelter node ends the journey; loads are only
+counted (eval/metrics.txt), so shelter_capacity_violations can be > 0. This
+is how every baseline runs.
+With Simulation(shelters=ShelterRegistry) (Phase 2, resolves OI-002 by
+DD-027) the registry decides: an agent is admitted at the shelter where it
+holds its reservation, passes through every other shelter, and a walk-in
+(no reservation anywhere) is admitted only into a free place. A shelter
+therefore never holds more agents than its capacity and
+shelter_capacity_violations is always 0. Only agents whose class attribute
+supports_shelter_admission is True may run with a registry (a Phase 1
+EvacueeAgent refused at the end of its plan would wait there for ever).
 
 RANDOMNESS: the engine draws no random numbers. The only thing that advances
 env.rng is the env.step() of phase 5.
@@ -96,6 +113,7 @@ visualiser.
 DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: agents/base.py (Agent, AgentStatus, Move, Wait, Observation),
+            agents/shelter.py (ShelterRegistry),
             env/environment.py (Environment, StepReport), env/graph.py
             (EdgeKey, NodeId, NodeType, InvalidValueError, edge_key),
             eval/metrics.py (MetricsCollector, RunResult);
@@ -105,7 +123,9 @@ USED BY:    sim/scenario.py, tests/test_engine.py, tests/test_metrics.py,
             viz/animate.py (StepSnapshot, AgentSnapshot; draws the trace),
             sim/run.py (StepSnapshot; the Simulation itself comes from
             build_scenario), tests/test_animate.py.
-            Planned: Phase 2 evaluation harness.
+            Phase 2: tests/test_coordinated.py, tests/test_priority.py (the
+            evaluation harness eval/harness.py runs it through
+            build_scenario).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -166,7 +186,8 @@ StepSnapshot(time, agents, hazards, blocked)
 --- class Simulation ---------------------------------------------------------------
 Simulation(env: Environment, agents: Iterable[Agent],
            config: SimConfig = SimConfig(),
-           order_key: Callable[[Agent], Any] | None = None)
+           order_key: Callable[[Agent], Any] | None = None,
+           shelters: ShelterRegistry | None = None)
   inputs:  env        a FRESH environment: clock 0, occupancy 0 on every road
                       (hazards may already be ignited). The simulation takes
                       ownership; nothing else may step it or move agents
@@ -179,16 +200,27 @@ Simulation(env: Environment, agents: Iterable[Agent],
                       (so it sees the agents' new nodes). Ties are broken by
                       agent_id. None = ascending agent_id. This is the hook
                       for Phase 2's priority ordering, e.g.
-                      order_key=lambda a: -a.mobility_class.
+                      order_key=lambda a: -a.mobility_class, or
+                      coordination.priority.PriorityOrder.
+           shelters   None (default): Phase 1 rule, every shelter accepts
+                      everybody. A ShelterRegistry (agents/shelter.py) with
+                      exactly one shelter agent per shelter node of the map:
+                      admission as described under SHELTERS above.
   raises:  InvalidValueError  wrong argument type; env.time != 0; a road with
                               occupancy > 0; duplicate agent ids; an agent at
-                              an unknown node or not AT_NODE
-  side effects: agents standing on a shelter become ARRIVED (time 0).
+                              an unknown node or not AT_NODE; a registry
+                              whose shelters are not the map's; a registry
+                              with an agent whose supports_shelter_admission
+                              is False
+  side effects: agents standing on a shelter become ARRIVED (time 0); with a
+                registry only the admitted ones, and their admission is
+                recorded in the registry.
 
 Read-only properties:
   env -> Environment
   agents -> tuple[Agent, ...]      ascending agent_id
   config -> SimConfig
+  shelters -> ShelterRegistry | None   the admission registry (Phase 2)
   metrics -> MetricsCollector      the collector this simulation feeds
                                    (arrivals() and exposure() per agent)
   time -> int                      env.time
@@ -256,9 +288,13 @@ LIMITATIONS / KNOWN ISSUES
   StepSummary.waiting lists who waited, not the cause.
 - An agent at the end of its plan on a NON-shelter goal returns Wait for ever
   and is counted as waiting; arrival is defined for shelter nodes only.
-- Arriving at any shelter node ends the journey, also a shelter the agent was
-  only passing through on the way to another one (possible when goals is
-  restricted). Phase 2's shelter admission has to revisit this.
+- Without a registry, arriving at any shelter node ends the journey, also a
+  shelter the agent was only passing through on the way to another one
+  (possible when goals is restricted). With a registry (Phase 2) the agent
+  passes through every shelter where it holds no place; there is no queue
+  outside a full shelter.
+- A wait step does not record whether it was a deliberate Wait of a
+  coordinated agent (waiting for its reserved slot) or a refused Move.
 - Agents never die: crossing a road at hazard 1.0 only adds exposure.
 - The trace keeps one record per agent per timestep in memory (300 timesteps
   x 100 agents = 30 000 small objects); fine for the sample maps.
@@ -278,3 +314,8 @@ CHANGELOG
                      docstring of StepSummary.waiting now also names the agents
                      that returned Wait (as this file already did); USED BY
                      says what sim/run.py imports. No behaviour change.
+2026-10-11  Ratul    Phase 2: Simulation(shelters=ShelterRegistry | None = None)
+                     and the read-only property shelters: shelter admission in
+                     the arrivals phase and at construction (DD-027, resolves
+                     OI-002). With the default None every run is exactly as in
+                     Phase 1. Recorded in HANDOFF.md (rule g).

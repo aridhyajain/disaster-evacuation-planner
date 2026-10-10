@@ -1,0 +1,124 @@
+FILE:   agents/shelter.py
+PHASE:  2 (coordinated planning; resolves OI-002 together with sim/engine.py)
+AUTHOR: Ratul
+
+================================================================================
+ADMISSION IN ONE PARAGRAPH   (read this first, DD-027)
+================================================================================
+Every shelter is a ShelterAgent with three numbers that always satisfy
+    len(reserved) + len(admitted) <= capacity
+A coordinated agent RESERVES a place when it plans (the place belongs to it
+until it arrives or replans), and the shelter CLOSES ON RESERVATIONS: once no
+place is free it is no longer offered as a goal (open_shelters), so later
+agents route to the next-best shelter (methodology section 4).
+
+When an agent stands at a shelter node, the engine asks the registry
+admits(agent_id, node):
+  * the agent holds its reservation HERE          -> admitted
+  * the agent holds a reservation ELSEWHERE       -> refused: passing through
+  * the agent holds no reservation (a walk-in)    -> admitted iff a place is
+                                                     free (not reserved, not
+                                                     taken)
+An admitted agent's reservation becomes a taken place (counted once), and the
+agent is ARRIVED. A refused agent stays AT_NODE at the shelter node.
+
+================================================================================
+PURPOSE
+================================================================================
+The methodology's "Shelter / Coordinator" agent (section 2, PEAS):
+  performance  occupancy within capacity      -> the invariant above
+  sensors      current occupancy, inbound      -> admitted, reserved
+               reservations
+  actuators    accept or refuse admission,     -> admits / admit,
+               publish capacity                   open_shelters / free_places
+Shelter agents do not move and are NOT agents.base.Agent subclasses: they must
+never be put into a Simulation's agent list (the metrics would count them as
+evacuees). The engine consults them through Simulation(shelters=registry).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, NodeId, InvalidValueError,
+            UnknownNodeError); numbers, collections.abc (stdlib).
+USED BY:    sim/engine.py (admission), agents/coordinated.py (open shelters,
+            reserve, release), sim/scenario.py (one registry per coordinated
+            scenario), tests/test_shelter.py, tests/test_engine.py,
+            tests/test_coordinated.py, tests/test_scenario.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class ShelterFullError(InvalidValueError) -----------------------------------
+A place was requested where none is free.
+
+--- class ShelterAgent ------------------------------------------------------------
+ShelterAgent(node: str, capacity: int >= 1)
+  raises:  InvalidValueError for an empty / non-string node or a bad capacity.
+Properties: node, capacity, reserved (frozenset of ids), admitted (tuple, in
+admission order), free_places = capacity - reserved - admitted, is_open
+(free_places > 0).
+holds(agent_id) -> bool          the agent holds a reservation here
+reserve(agent_id)                ShelterFullError if not open; InvalidValueError
+                                 if the agent already has a place here
+release(agent_id) -> bool        True if a reservation was cancelled
+admits(agent_id) -> bool         holds(agent_id)
+admit(agent_id, walk_in=False)   reservation -> taken place; with walk_in an
+                                 agent without reservation takes a free place
+                                 (ShelterFullError if none); InvalidValueError
+                                 if already admitted or (no reservation and not
+                                 walk_in)
+Agent ids must be ints >= 0 (bool rejected) everywhere.
+
+--- class ShelterRegistry -----------------------------------------------------------
+ShelterRegistry(shelters: Iterable[ShelterAgent])
+  raises:  InvalidValueError if empty, an item is not a ShelterAgent, or two
+           share a node.
+ShelterRegistry.from_graph(graph) -> ShelterRegistry
+  one ShelterAgent per graph.shelters() node with the map's capacity.
+nodes() -> list                  shelter nodes in registry order
+shelter(node) -> ShelterAgent    UnknownNodeError for a non-shelter
+is_shelter(node) -> bool
+open_shelters(allowed=None) -> tuple
+  shelters with a free place, in registry order, optionally only among
+  allowed (UnknownNodeError for an allowed node that is not a shelter)
+reservation_of(agent_id) -> node | None
+reserve(agent_id, node)          one reservation per agent: InvalidValueError
+                                 if it already holds one (release first);
+                                 ShelterFullError if the shelter is full
+release(agent_id) -> node | None cancel the agent's reservation
+admits(agent_id, node) -> bool   the rule in the box above
+admit(agent_id, node)            InvalidValueError unless admits(...); removes
+                                 the agent's reservation entry
+loads() -> dict                  shelter -> number admitted
+
+side effects: only the registry's own state.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from agents.shelter import ShelterRegistry
+
+shelters = ShelterRegistry.from_graph(env.graph)
+goals = shelters.open_shelters()            # publish capacity
+shelters.reserve(7, goals[0])
+sim = Simulation(env, agents, SimConfig(), shelters=shelters)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Admitted agents never leave; a place freed by a cancelled reservation is
+  free again at once.
+- No queue outside a full shelter: a refused agent is simply not admitted and
+  must replan (CoordinatedAgent does, via "shelter_closed" or by passing
+  through to its own shelter).
+- No capacity "publication" delay or loss: every agent sees the registry's
+  current state (Phase 3 may route capacity updates through the
+  communication bus).
+- Phase 1 baselines run WITHOUT a registry (shelters accept everybody and
+  shelter_capacity_violations counts the excess); a Phase 1 EvacueeAgent
+  cannot cope with refusal, so the engine rejects that combination.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2): ShelterAgent, ShelterRegistry.

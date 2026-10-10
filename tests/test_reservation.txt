@@ -1,0 +1,55 @@
+FILE:   tests/test_reservation.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for coordination/reservation.py: slot counting against the road
+capacities, the t .. t+T-1 rule of a crossing, release, end_time and validation.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_reservation.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: coordination/reservation.py, env/graph.py; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  line() -> RoadGraph   a - b - c; capacities 1 and 3; c is a shelter.
+
+Tests
+  test_empty_table                          counts 0, end_time 0, everything free
+  test_capacities_are_copied_from_the_map   the table keeps its own copy
+  test_a_crossing_reserves_exactly_its_timesteps
+                                            start 2, duration 3 -> slots 2, 3, 4
+  test_both_directions_share_one_capacity   (a, b) and (b, a) are one road
+  test_capacity_limits_reservations_per_slot
+                                            capacity 3; the slot at t + T is free
+  test_reserving_is_all_or_nothing          a conflict reserves nothing
+  test_release_from_a_time_keeps_the_past   from_time; other agents untouched
+  test_unknown_roads_raise                  UnknownEdgeError from every method
+  test_invalid_arguments                    negative / float / bool times, ids,
+                                            durations (parametrised)
+  test_constructor_needs_a_graph
+  test_conflict_error_is_an_invalid_value_error
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_reservation.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The table's consistency with the ENGINE (no refused entry for plans that
+  fit) is tested end to end in tests/test_coordinated.py.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

@@ -570,9 +570,257 @@ each API are in the per-file `.txt` docs.
   Phase 3: both are available for the shelter-capacity experiments.
 - **See:** `env/map_generator.txt`, `README.md`; `tests/test_map_generator.py`.
 
+### DD-025 — Space-time A*: a separate function, timing carried by `SpaceTimeResult`
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:**
+  - `search/space_time.py` adds `space_time_astar(graph, start, goals, view, params, *,
+    reservations, traversal_time, start_time, wait_cost)`. As DD-011 requires, it is a
+    separate function and `bfs` / `ucs` / `astar` are unchanged. A state is `(node, t)`.
+    A move `(u, t) -> (v, t + T)` is allowed only if the view does not call the road
+    blocked (DD-008) and `reservations.can_cross(u, v, t, T)`. That check requires every
+    slot `t .. t+T-1` to have room (DD-012). Moves are costed with `edge_cost` (DD-007).
+    A wait `(u, t) -> (u, t + 1)` costs `wait_cost >= 0` (DD-026). The heuristic is
+    `straight_line_heuristic` to the goals of the search (DD-009). `nodes_expanded` counts
+    expanded `(node, t)` states (DD-010).
+  - **How the timing travels next to `path`:** the result is a `SpaceTimeResult`, a frozen
+    subclass of `SearchResult`. It adds `arrivals[i]` (the clock at which the agent stands
+    at `path[i]`), `departures[i]` (the clock at which it enters the road
+    `path[i] -> path[i+1]`), `wait_steps`, `start_time` and `search_cost`. `path` never
+    repeats a node to express waiting; waiting at `path[i]` is
+    `departures[i] - arrivals[i]`. `crossings()` returns `(u, v, start, duration)` for
+    every road, which is exactly what the reservation table needs.
+  - `cost` keeps its DD-011 meaning: `edge_cost` summed over the roads of the path, the same
+    as `path_cost`. The objective that was minimised, including waits, is `search_cost` =
+    `cost + wait_cost * wait_steps`.
+  - **The state space is finite without a horizon.** Let
+    `L = max(start_time, reservations.end_time())`. From `L` on nothing is reserved, and
+    the view does not change during a call, so all states `(node, t >= L)` are merged into
+    `(node, L)`. The real clock of the cheapest way found to that state is kept. Waits
+    are generated only for `t < L`.
+- **Why:**
+  - A subclass keeps the shared result type, so the metrics and the harness treat every
+    planner alike. Separate arrival and departure lists say exactly when the agent stands
+    where; with repeated nodes it would take bookkeeping to recover that, and HANDOFF
+    warned that repeated nodes break `plan.index`.
+  - Keeping `cost` = `path_cost` keeps costs comparable with the Phase 1 planners.
+  - The collapse at `L` is exact, not a heuristic cut-off. So "no path" means unreachable
+    at any time, and no horizon parameter needs tuning.
+  - With an empty table the search is exactly `astar`: the same path and the same
+    `nodes_expanded` on every node of `tiny`, `campus` and `city_grid` (tested).
+  - An independent Dijkstra over the explicit time-expanded graph confirms optimality on
+    random tables (tested).
+- **Affects:** Phase 2: `CoordinatedAgent`. Phase 3: unchanged by beliefs. A
+  `BeliefWorldView` is passed as `view` like any other.
+- **See:** `search/space_time.txt`; `tests/test_space_time.py`.
+
+### DD-026 — The cost of waiting one timestep is the environment's speed
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:** Coordinated agents use `wait_cost = env.speed`: one timestep of waiting
+  costs as much as a free road that takes one timestep to cross. `build_scenario(...,
+  wait_cost=...)` and `spawn_coordinated_agents(..., wait_cost=...)` can override it.
+  Any finite value `>= 0` is valid.
+- **Why:** `edge_cost` is in length units and is at least the road length, and a free road
+  of length `speed` takes one timestep. With this choice the objective is close to "time
+  plus hazard and congestion penalties", so an agent waits for a reserved bottleneck only
+  when the detour is longer than the wait. With `wait_cost = 0` agents would wait for ever
+  rather than take a slightly longer road. A large `wait_cost` would send them on long
+  detours to avoid a one-step wait. Any value `>= 0` keeps the straight-line heuristic
+  admissible and consistent.
+- **Affects:** Phase 2: the coordinated method's numbers. Phase 3: a candidate parameter
+  for the sensitivity experiments, next to `alpha` and `beta`.
+- **See:** `search/space_time.txt`, `sim/scenario.txt`.
+
+### DD-027 — Shelter admission: registry in the engine, shelters close on reservations (resolves OI-002)
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:**
+  - The methodology's "Shelter / Coordinator" agent is `agents/shelter.py`. There is one
+    `ShelterAgent` per shelter, with `reserved + admitted <= capacity`, and a
+    `ShelterRegistry` holds them all. Shelter agents do not move. They are not `Agent`
+    subclasses and never enter the agent list, because the metrics would count them as
+    evacuees.
+  - **A shelter closes on reservations.** A coordinated agent reserves a place at its goal
+    when it plans. `open_shelters()` offers only shelters with a free place, so later
+    agents route to the next-best one (methodology section 4). A reservation is turned
+    into a taken place at admission and counted once. It is released when the agent
+    replans.
+  - **Engine:** `Simulation(..., shelters=None)`. With `None`, the default, the Phase 1
+    rule is unchanged: any shelter node ends the journey. With a registry, every `AT_NODE`
+    agent standing at a shelter node is considered in the arrivals phase and at
+    construction, by ascending id. Such an agent is `ARRIVED` only if
+    `registry.admits(id, node)`:
+    - admitted where it holds its reservation;
+    - **passes through** a shelter where it holds none (it has a place elsewhere);
+    - a **walk-in** (no reservation anywhere) is admitted only into a free place.
+
+    A refused agent stays `AT_NODE` (no queue outside). Admission happens in phase 1,
+    so an agent that reserves the shelter it stands on is admitted in the next timestep.
+  - Agents declare `supports_shelter_admission` (a class attribute: `False` on `Agent` and
+    `EvacueeAgent`, `True` on `CoordinatedAgent`). `Simulation` rejects a registry
+    combined with an agent that cannot cope with refusal.
+  - **The baselines run without a registry.** Shelter admission belongs to the coordinated
+    method. For the baselines, `shelter_capacity_violations` keeps measuring how much
+    uncoordinated evacuation overfills the shelters.
+- **Why:**
+  - Closing on reservations rather than on arrivals is what the methodology specifies. It
+    also lets an agent know at planning time that its place is safe, so it never has to
+    reach a full shelter and turn back.
+  - Pass-through is needed because the shortest route to the shelter that still has room
+    may cross a full one (tested on a small map in `tests/test_engine.py` and
+    `tests/test_coordinated.py`). It is a correctness rule rather than a frequent event:
+    on `city_grid_tight` (100 agents, seeds 0-19) no coordinated agent ever stood at a
+    shelter without a place there (0 refused admissions measured).
+  - A Phase 1 `EvacueeAgent` refused at the end of its plan would wait there for ever with
+    no replan reason, so the combination is refused up front. If the baselines were
+    given admission, their violations would be 0 by construction and the comparison
+    would say nothing.
+- **Measured** (`python -m eval.harness`, 100 agents, seeds 0-19, fire):
+  - `city_grid_tight`: independent A* has 6.2 violations on average. The coordinated
+    method has **0.0**, with 99.4 % evacuated against 99.0 %.
+  - `city_grid_overfull`: the coordinated method has 0.0 violations and 89.7 % evacuated.
+    90 % is the cap, and the fire strands a few agents.
+- **Affects:** Phase 3: experiments that vary the number or capacity of shelters. Shelter
+  capacity updates could later travel over the communication bus; today every agent
+  reads the registry directly.
+- **See:** `agents/shelter.txt`, `sim/engine.txt`; `tests/test_shelter.py`,
+  `tests/test_engine.py`, `tests/test_coordinated.py`.
+
+### DD-028 — Coordinated agents: release-then-plan, first-come reservations, replan triggers
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:**
+  - The reservation table (`coordination/reservation.py`) holds `(edge_key, t)` slots
+    up to the road capacity. It copies the capacities from the map once, so a search never
+    reads `graph.capacity`. Nodes are not reserved, because nodes have no capacity
+    (DD-004). Both directions share one capacity (DD-001).
+  - **Replanning is release, then search, then reserve.** The agent first gives back its
+    slots from now on and its shelter place, then searches against everyone else's
+    reservations, then reserves every crossing of the new plan and a place at its goal.
+  - **First come, first served.** Agents plan in acting order (DD-029), and nothing ever
+    takes a slot or a place away from its holder. So the methodology's trigger "a
+    higher-priority agent invalidates its reservation" cannot occur, and it is not
+    implemented. The trigger "path cost exceeds the original estimate by a margin" is not
+    implemented either: plans are already deconflicted, and on the stress maps it would
+    only add replanning churn.
+  - Implemented triggers, each with its own reason string so that `replans_by_reason`
+    stays comparable (DD-017, DD-020):
+    - `no_plan`;
+    - `off_plan` (a safeguard);
+    - `road_blocked`, for ANY remaining road of the plan (the Phase 1 agent looks at the
+      next road only);
+    - `shelter_closed`, when the agent no longer holds a place at its goal;
+    - `off_schedule`, when its departure clock has passed, i.e. it was refused entry.
+      That only happens if non-reserving agents share the roads.
+  - An attempt that finds every allowed shelter full does not call the planner. It leaves
+    `plan_calls`, `replan_events` and `nodes_expanded_total` unchanged, counts in the
+    agent's `no_shelter_attempts`, and leaves the agent `STRANDED` until the next retry.
+  - The agent tracks its position on the plan with a step index, not `plan.index(node)`.
+- **Why:**
+  - Releasing first means an agent's own old claims never block its new plan or make its
+    own shelter look full.
+  - Pre-emption would need a cascade of forced replans for the agents that lose their
+    slots, which the methodology does not define. Priority already decides who plans
+    first in every timestep, and in particular at clock 0, when everyone plans.
+  - Counting no-shelter attempts as planner calls would inflate `plan_calls` and lower
+    `mean_nodes_expanded_per_search` without any search having run.
+  - **Measured:** in every coordinated run on `city_grid_tight` (seeds 0-5, tested) no
+    agent was ever refused entry. Every agent that never replanned arrived exactly at its
+    planned arrival time, and the only replans were `road_blocked` ones.
+- **Affects:** Phase 3: with beliefs, `road_blocked` fires on believed blockages. A mixed
+  population (coordinated plus independent agents) works but produces `off_schedule`
+  replans.
+- **See:** `agents/coordinated.txt`, `coordination/reservation.txt`;
+  `tests/test_coordinated.py`, `tests/test_reservation.py`.
+
+### DD-029 — The coordinated scenario, priority ordering and vulnerable agents
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:**
+  - `build_scenario` gains four parameters. All have defaults, and the defaults give
+    exactly the Phase 1 scenarios (tested):
+    - `order_key=None`;
+    - `coordinated=False`;
+    - `vulnerable_share=0.0`;
+    - `wait_cost=None`.
+  - `coordinated=True` builds the coordinated method on the same map, fire and start
+    nodes. `spawn_coordinated_agents` shares the single `rng.integers` draw of
+    `spawn_agents`. The scenario has:
+    - `CoordinatedAgent`s that share one `ReservationTable` and one `ShelterRegistry`;
+    - `Simulation(shelters=registry)`;
+    - unless `order_key` is given, `coordination.priority.PriorityOrder` as the acting
+      order.
+
+    It requires `planner="astar"` and `replan=True`. The `RunResult.planner` label is
+    `"coordinated"`, and `PLANNERS` is unchanged.
+  - `PriorityOrder` follows the methodology literally: proximity to the hazard first, then
+    mobility class, vulnerable first. Proximity is the straight-line distance to the
+    nearest end of a road the view reports as hazardous, so the hazard is read through a
+    `WorldView`. Ties go to the lower `agent_id` (DD-012). `vulnerable_first` (mobility
+    class only) is provided too.
+  - `vulnerable_share` marks agents as `mobility_class` 1 using a THIRD random stream,
+    `mobility_rng(seed)` = child 2 of `SeedSequence(seed).spawn(3)`. The first two
+    children equal `scenario_rngs` (tested), so no existing scenario changes (DD-015).
+  - Agents get the road timing as a `TraversalTimes` (a copy of `env.traversal_time` for
+    every road), never the `Environment` (DD-016).
+- **Why:**
+  - A flag keeps one entry point. The CLI (`--coordinated`), the harness and the tests
+    build every method the same way, which guarantees identical scenarios.
+  - Priority ordering is exactly the `order_key` hook that Phase 1 prepared.
+  - Without some vulnerable agents, mobility class could not affect anything.
+- **Affects:** Phase 3: further random streams must be children 3, 4, ... of the same
+  `SeedSequence` (`spawn(4)` and up), never redraws of the first three.
+- **See:** `sim/scenario.txt`, `coordination/priority.txt`; `tests/test_scenario.py`,
+  `tests/test_priority.py`.
+
+### DD-030 — The evaluation harness is `eval/harness.py`, extending `quick_compare`
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:** The harness imports `METHODS`, `COLUMNS`, `ComparisonRow`, `Stat`, `_stat`
+  and `split_replans` from `eval/quick_compare.py` and extends them, as DD-019 allows ("or
+  move them to `eval/harness.py`"):
+  - `Method(label, planner, replan, coordinated)` covers the four baselines plus
+    `coordinated`;
+  - `COLUMNS` is the ten columns, same keys and meanings, plus `exposure`
+    (`mean_exposure`) and `mean_cong` (`mean_congestion`);
+  - `HarnessRow` subclasses `ComparisonRow`;
+  - `run_all` returns the per-seed results;
+  - `--methods` selects a subset and `--json` writes the rows.
+
+  `eval/quick_compare.py` itself is unchanged.
+- **Why:**
+  - The Phase 1 tests pin `quick_compare`'s four methods and ten columns. Extending in a
+    new module keeps those tests and the Phase 1 table valid.
+  - Reusing the same loop, statistics and column definitions keeps the numbers
+    comparable. For the four baselines the ten shared columns equal `quick_compare`'s
+    exactly (tested).
+  - DD-020 (`replans` without `no_plan`) and DD-021 (no ranking by `peak_congestion`) are
+    kept.
+- **Affects:** Phase 3: add parameter sweeps on top of `run_all` / `compare`, and new
+  methods (for example a belief-based coordinated method) as further `Method`s.
+- **See:** `eval/harness.txt`; `tests/test_harness.py`.
+
+### DD-031 — No new `Action` type in Phase 2
+
+- **Date / author:** 2026-10-11, Ratul (Phase 2)
+- **Decision:** Phase 2 adds no `Action` subclass. The coordinated agent's whole repertoire
+  is `Move` (at the planned departure clock) and a deliberate `Wait` (until then).
+  Reserving, releasing and taking a shelter place are bookkeeping on shared coordination
+  objects, done in `decide()`. They are not actions on the world. Admission is decided by
+  the engine through the shelter registry. Phase 3 of `Simulation.step()` is therefore
+  unchanged.
+- **Why:** HANDOFF's extension point says how to add an action if one is needed: a frozen
+  subclass plus a branch in phase 3 of `step()`. None of the Phase 2 behaviour changes
+  the world in a way the engine would have to carry out. An unused action type would add
+  an engine branch that nothing exercises.
+- **Affects:** Phase 3: `Broadcast` (communication) and `ClearRoad` (responders) remain
+  the first new actions. Follow HANDOFF section 5 for them.
+- **See:** `agents/base.txt`, `sim/engine.txt`.
+
 ## Open items
 
-Status of each item is given in its entry: OI-001 and OI-003 are resolved, OI-002 and OI-004 are
+Status of each item is given in its entry: OI-001, OI-002 and OI-003 are resolved, OI-004 is
 open.
 
 ### OI-001 — Order of "leave" and "enter" within one timestep
@@ -595,7 +843,11 @@ open.
 ### OI-002 — Shelter admission in the engine
 
 - **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
-- **Status:** open; for Phase 2 (shelter agent).
+- **Status:** RESOLVED on 2026-10-11 by DD-027 (Phase 2): shelters close on reservations; with a
+  `ShelterRegistry` the engine admits an agent only where it holds its place, lets it pass
+  through every other shelter and admits walk-ins only into free places; the baselines keep
+  the Phase 1 rule. The original text is kept below.
+- **Original status:** open; for Phase 2 (shelter agent).
 - **Question:** In Phase 1 arriving at any shelter node ends the journey (DD-014), also at a shelter the
   agent only passes through on its way to another one, which can happen once `goals` is restricted to
   the open shelters. Phase 2 has to decide what the engine does when an agent reaches a full or closed
