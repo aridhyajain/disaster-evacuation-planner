@@ -94,9 +94,10 @@ USED BY:    tests/test_algorithms.py, agents/evacuee.py (SearchFunction,
             astar as the default planner), sim/scenario.py (the PLANNERS
             mapping "bfs" / "ucs" / "astar"), tests/test_evacuee.py,
             tests/test_engine.py, tests/test_scenario.py.
-            Planned: evaluation harness (bfs, ucs as baselines), Phase 2
-            space-time A* (returns SearchResult, reuses
-            straight_line_heuristic).
+            Phase 2: search/space_time.py (SpaceTimeResult subclasses
+            SearchResult; reuses straight_line_heuristic and the private
+            argument check _prepare), eval/harness.py (bfs, ucs, astar as
+            baselines through build_scenario), tests/test_space_time.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -230,3 +231,6 @@ CHANGELOG
                      copied graph gives the same tie-breaking, now that
                      RoadGraph.copy() keeps the neighbour order. No behaviour
                      change in this file.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

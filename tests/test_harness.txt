@@ -1,0 +1,54 @@
+FILE:   tests/test_harness.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for eval/harness.py: methods and columns extend quick_compare's,
+the baseline rows equal quick_compare's, the coordinated row equals direct
+coordinated runs, method subsets, options, JSON output and the command line.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_harness.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/harness.py, eval/quick_compare.py, sim/scenario.py,
+            env/graph.py, env/hazard.py; numpy; pytest; maps/tiny.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Fixture
+  tiny_rows   compare(tiny, 6 agents, 3 seeds), computed once
+
+Tests
+  test_methods_extend_those_of_quick_compare
+  test_columns_extend_those_of_quick_compare
+  test_rows_cover_every_method_in_order
+  test_baseline_rows_equal_quick_compare
+  test_the_coordinated_row_is_the_coordinated_scenario
+  test_run_one_and_run_all
+  test_a_subset_of_methods_and_options_reach_every_run
+  test_compare_is_deterministic
+  test_validation (parametrised)
+  test_format_table_and_json
+  test_command_line, test_command_line_rejects_bad_arguments,
+  test_an_unwritable_json_gives_exit_code_1
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_harness.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Runs on tiny only, for speed.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

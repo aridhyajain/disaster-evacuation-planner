@@ -12,29 +12,50 @@ INDEPENDENT Generators:
 so the same seed gives the identical hazard history whatever the planner, the replan flag or
 the number of agents.
 
+Phase 2 adds a THIRD stream, ``mobility_rng(seed)`` = child 2 of ``SeedSequence(seed).spawn(3)``,
+used only to mark agents as vulnerable (``vulnerable_share``). Spawning a third child leaves
+the first two unchanged (DD-015), so every Phase 1 scenario is exactly as before; with
+``vulnerable_share = 0`` (the default) the third stream is not even created.
+
+``build_scenario(..., coordinated=True)`` builds the coordinated method of Phase 2: the same
+map, fire and start nodes, but ``CoordinatedAgent`` evacuees that share one
+``ReservationTable`` and one ``ShelterRegistry``, shelter admission in the engine, and the
+priority order of ``coordination.priority.PriorityOrder`` (DD-029).
+
 Full reference documentation: ``sim/scenario.txt``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import math
+from collections.abc import Callable, Iterable
+from numbers import Real
 from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping
+from typing import Any, Mapping
 
 import numpy as np
 
+from agents.base import Agent
+from agents.coordinated import CoordinatedAgent
 from agents.evacuee import EvacueeAgent
+from agents.shelter import ShelterRegistry
+from coordination.priority import PriorityOrder
+from coordination.reservation import ReservationTable
 from env.environment import Environment
 from env.graph import InvalidValueError, NodeId, RoadGraph, load_map
 from env.hazard import HazardModel, HazardParams, HazardType
 from search.algorithms import SearchFunction, astar, bfs, ucs
 from search.cost import CostParams
+from search.space_time import TraversalTimes
 from search.world_view import TrueWorldView
 from sim.engine import SimConfig, Simulation
 
 # Planner names accepted by ``build_scenario`` (read-only).
 PLANNERS: Mapping[str, SearchFunction] = MappingProxyType({"bfs": bfs, "ucs": ucs, "astar": astar})
+
+# The planner label of a coordinated run (``SimConfig.planner`` / ``RunResult.planner``).
+COORDINATED_LABEL = "coordinated"
 
 
 def _require_count(name: str, value: object) -> None:
@@ -52,6 +73,47 @@ def scenario_rngs(seed: int) -> tuple[np.random.Generator, np.random.Generator]:
     _require_count("seed", seed)
     env_seq, agent_seq = np.random.SeedSequence(int(seed)).spawn(2)
     return np.random.default_rng(env_seq), np.random.default_rng(agent_seq)
+
+
+def mobility_rng(seed: int) -> np.random.Generator:
+    """The third stream of ``seed``: child 2 of ``SeedSequence(seed).spawn(3)``.
+
+    Used only to draw which agents are vulnerable. The first two children of ``spawn(3)`` are
+    the streams of ``scenario_rngs``, so this stream is independent of them and creating it
+    changes nothing else.
+
+    Raises:
+        InvalidValueError: If ``seed`` is not an int >= 0.
+    """
+    _require_count("seed", seed)
+    return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(3)[2])
+
+
+def _start_nodes(env: Environment, n_agents: int, rng: np.random.Generator) -> list[NodeId]:
+    """Validate the spawning arguments and draw the start nodes (one ``rng.integers`` call).
+
+    Shared by ``spawn_agents`` and ``spawn_coordinated_agents`` so that both draw exactly the
+    same start nodes for the same Generator state.
+    """
+    if not isinstance(env, Environment):
+        raise InvalidValueError(f"env must be an Environment, got {env!r}")
+    _require_count("n_agents", n_agents)
+    if not isinstance(rng, np.random.Generator):
+        raise InvalidValueError(f"rng must be a numpy.random.Generator, got {rng!r}")
+    if rng is env.rng:
+        raise InvalidValueError(
+            "agents must not be spawned with the environment's Generator (it is for hazard "
+            "dynamics only); pass a separate one, e.g. from scenario_rngs(seed)"
+        )
+    graph = env.graph
+    shelters = set(graph.shelters())
+    candidates = [node for node in graph.nodes() if node not in shelters]
+    if n_agents == 0:
+        return []
+    if not candidates:
+        raise InvalidValueError(f"map {graph.name!r} has no non-shelter node to spawn agents at")
+    picks = rng.integers(0, len(candidates), size=int(n_agents))
+    return [candidates[int(pick)] for pick in picks]
 
 
 def spawn_agents(
@@ -81,29 +143,12 @@ def spawn_agents(
         InvalidValueError: If an argument has the wrong type, ``rng`` is ``env.rng``, or
             agents are requested on a map without non-shelter nodes.
     """
-    if not isinstance(env, Environment):
-        raise InvalidValueError(f"env must be an Environment, got {env!r}")
-    _require_count("n_agents", n_agents)
-    if not isinstance(rng, np.random.Generator):
-        raise InvalidValueError(f"rng must be a numpy.random.Generator, got {rng!r}")
-    if rng is env.rng:
-        raise InvalidValueError(
-            "agents must not be spawned with the environment's Generator (it is for hazard "
-            "dynamics only); pass a separate one, e.g. from scenario_rngs(seed)"
-        )
-    graph = env.graph
-    shelters = set(graph.shelters())
-    candidates = [node for node in graph.nodes() if node not in shelters]
-    if n_agents == 0:
-        return []
-    if not candidates:
-        raise InvalidValueError(f"map {graph.name!r} has no non-shelter node to spawn agents at")
-    picks = rng.integers(0, len(candidates), size=int(n_agents))
+    starts = _start_nodes(env, n_agents, rng)
     return [
         EvacueeAgent(
             agent_id,
-            candidates[int(pick)],
-            graph,
+            start,
+            env.graph,
             TrueWorldView(env),
             planner=planner,
             params=cost_params,
@@ -111,7 +156,62 @@ def spawn_agents(
             replan=replan,
             retry_interval=retry_interval,
         )
-        for agent_id, pick in enumerate(picks)
+        for agent_id, start in enumerate(starts)
+    ]
+
+
+def spawn_coordinated_agents(
+    env: Environment,
+    n_agents: int,
+    rng: np.random.Generator,
+    reservations: ReservationTable,
+    shelters: ShelterRegistry,
+    cost_params: CostParams = CostParams(),
+    goals: Iterable[NodeId] | None = None,
+    retry_interval: int = 5,
+    wait_cost: float | None = None,
+) -> list[CoordinatedAgent]:
+    """Create ``n_agents`` coordinated evacuees (ids 0 .. n-1) at random non-shelter nodes.
+
+    The start nodes are drawn exactly as in ``spawn_agents`` (same single ``rng.integers``
+    call), so the same Generator state gives the same start nodes for both kinds of agent.
+    All agents share ``reservations`` and ``shelters``; each gets its own
+    ``TrueWorldView(env)``, ``env.graph`` as its topology reference and the road timing as a
+    ``TraversalTimes`` (not the environment itself, DD-016).
+
+    Args:
+        env: The environment the agents will move in.
+        n_agents: Number of agents (int >= 0).
+        rng: The AGENT Generator. Must not be ``env.rng`` (RNG isolation).
+        reservations: The shared reservation table (for the roads of ``env.graph``).
+        shelters: The shared shelter registry (pass the same one to the ``Simulation``).
+        cost_params, goals, retry_interval: Passed to every ``CoordinatedAgent``.
+        wait_cost: Cost of one timestep of waiting; ``None`` means ``env.speed``, the length
+            a free road takes in one timestep (DD-026).
+
+    Raises:
+        InvalidValueError: As ``spawn_agents``, or for a bad ``wait_cost`` or registry.
+    """
+    starts = _start_nodes(env, n_agents, rng)
+    if not starts:
+        return []
+    times = TraversalTimes.from_environment(env)
+    cost_of_waiting = env.speed if wait_cost is None else wait_cost
+    return [
+        CoordinatedAgent(
+            agent_id,
+            start,
+            env.graph,
+            TrueWorldView(env),
+            reservations,
+            shelters,
+            times,
+            cost_of_waiting,
+            params=cost_params,
+            goals=goals,
+            retry_interval=retry_interval,
+        )
+        for agent_id, start in enumerate(starts)
     ]
 
 
@@ -129,6 +229,10 @@ def build_scenario(
     max_steps: int = 300,
     cutoff: int | None = None,
     speed: float | None = None,
+    order_key: Callable[[Agent], Any] | None = None,
+    coordinated: bool = False,
+    vulnerable_share: float = 0.0,
+    wait_cost: float | None = None,
 ) -> Simulation:
     """Build a ready-to-run ``Simulation`` from a map, a number of agents and a seed.
 
@@ -148,12 +252,24 @@ def build_scenario(
         replan: ``False`` gives the static-route baseline.
         max_steps, cutoff: See ``SimConfig``.
         speed: Length units per timestep; ``None`` = the median road length.
+        order_key: Acting-order key passed to ``Simulation`` (priority ordering); ``None``
+            means ascending ``agent_id``, except for ``coordinated=True``, where ``None``
+            means ``PriorityOrder`` (hazard proximity, then mobility class).
+        coordinated: ``True`` builds the coordinated method: ``CoordinatedAgent`` evacuees
+            (space-time A*, one shared ``ReservationTable``) and shelter admission
+            (``Simulation(shelters=ShelterRegistry)``). Requires ``planner="astar"`` and
+            ``replan=True``. ``RunResult.planner`` is then ``"coordinated"``.
+        vulnerable_share: Probability in [0, 1] that an agent is vulnerable
+            (``mobility_class`` 1), drawn from ``mobility_rng(seed)``. 0 draws nothing.
+        wait_cost: Coordinated agents only: cost of one timestep of waiting; ``None`` means
+            the environment's speed (DD-026).
 
     Returns:
         A ``Simulation`` at clock 0 whose ``config`` carries ``seed`` and ``planner``.
 
     Raises:
-        InvalidValueError: For an unknown planner name or any argument out of range.
+        InvalidValueError: For an unknown planner name, ``coordinated`` combined with
+            another planner or ``replan=False``, or any argument out of range.
         MapFormatError, FileNotFoundError: If the map file cannot be loaded.
         UnknownNodeError, UnknownEdgeError: If an ignition road does not exist.
     """
@@ -161,6 +277,27 @@ def build_scenario(
         raise InvalidValueError(
             f"planner must be one of {', '.join(repr(name) for name in PLANNERS)}, got {planner!r}"
         )
+    if not isinstance(coordinated, bool):
+        raise InvalidValueError(f"coordinated must be a bool, got {coordinated!r}")
+    if coordinated and (planner != "astar" or replan is not True):
+        raise InvalidValueError(
+            "coordinated agents plan with space-time A* and always replan: use "
+            f"planner='astar' and replan=True with coordinated=True (got planner={planner!r}, "
+            f"replan={replan!r})"
+        )
+    if order_key is not None and not callable(order_key):
+        raise InvalidValueError(f"order_key must be None or a callable, got {order_key!r}")
+    if (
+        isinstance(vulnerable_share, bool)
+        or not isinstance(vulnerable_share, Real)
+        or not math.isfinite(vulnerable_share)
+        or not 0.0 <= vulnerable_share <= 1.0
+    ):
+        raise InvalidValueError(
+            f"vulnerable_share must be a number in [0, 1], got {vulnerable_share!r}"
+        )
+    if wait_cost is not None and not coordinated:
+        raise InvalidValueError("wait_cost is only used by coordinated agents (coordinated=True)")
     if hazard_params is None:
         hazard_params = HazardParams.for_type(hazard_type)
     elif not isinstance(hazard_params, HazardParams):
@@ -170,7 +307,8 @@ def build_scenario(
     else:
         graph = load_map(map_path_or_graph)
     env_rng, agent_rng = scenario_rngs(seed)
-    config = SimConfig(max_steps=max_steps, cutoff=cutoff, seed=int(seed), planner=planner)
+    label = COORDINATED_LABEL if coordinated else planner
+    config = SimConfig(max_steps=max_steps, cutoff=cutoff, seed=int(seed), planner=label)
 
     env = Environment(graph, HazardModel(hazard_params), env_rng, speed)
     if ignition_edges is not None:
@@ -178,7 +316,27 @@ def build_scenario(
     else:
         env.hazard_model.ignite_random(graph, n_ignitions, env.rng)
 
-    agents = spawn_agents(
-        env, n_agents, agent_rng, planner=PLANNERS[planner], cost_params=cost_params, replan=replan
-    )
-    return Simulation(env, agents, config)
+    agents: list[Agent]
+    shelters: ShelterRegistry | None = None
+    if coordinated:
+        shelters = ShelterRegistry.from_graph(graph)
+        agents = list(
+            spawn_coordinated_agents(
+                env, n_agents, agent_rng, ReservationTable(graph), shelters,
+                cost_params=cost_params, wait_cost=wait_cost,
+            )
+        )
+        if order_key is None:
+            order_key = PriorityOrder(graph, TrueWorldView(env), lambda: env.time)
+    else:
+        agents = list(
+            spawn_agents(
+                env, n_agents, agent_rng, planner=PLANNERS[planner], cost_params=cost_params,
+                replan=replan,
+            )
+        )
+    if vulnerable_share > 0.0 and agents:
+        vulnerable = mobility_rng(seed).random(len(agents)) < vulnerable_share
+        for agent, is_vulnerable in zip(agents, vulnerable):
+            agent.mobility_class = 1 if is_vulnerable else 0
+    return Simulation(env, agents, config, order_key=order_key, shelters=shelters)

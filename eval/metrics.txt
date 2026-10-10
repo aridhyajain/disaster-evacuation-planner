@@ -79,9 +79,11 @@ seed                         the scenario seed, or None if not known
 planner                      the planner name, or None if not known
 
 PHASE 1 SHELTERS ACCEPT EVERYBODY. The collector only counts loads and
-reports how far they exceed capacity; nobody is turned away. Phase 2 will
-enforce admission (the shelter agent), after which
-shelter_capacity_violations should be 0 for the coordinated planner.
+reports how far they exceed capacity; nobody is turned away. Phase 2 enforces
+admission for the COORDINATED method only (Simulation(shelters=...),
+DD-027): there shelter_capacity_violations is 0 by construction (measured 0.0
+on city_grid_tight and city_grid_overfull). The baselines keep the Phase 1
+rule, so the column measures how much they overfill the shelters.
 
 ================================================================================
 DEPENDS ON / USED BY
@@ -96,8 +98,8 @@ USED BY:    sim/engine.py (feeds the collector, returns the RunResult),
             tests/test_engine.py, tests/test_run.py and
             tests/test_quick_compare.py check RunResults too, but get them
             from the engine and do not import this module.
-            Planned: Phase 2 evaluation harness (tables over many
-            RunResults).
+            Phase 2: eval/harness.py (aggregates RunResults of all methods),
+            tests/test_coordinated.py, tests/test_harness.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -201,3 +203,6 @@ CHANGELOG
                      Wait counts, as sim/engine.txt defines a wait step (the
                      docstrings in metrics.py say the same now). No behaviour
                      change.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

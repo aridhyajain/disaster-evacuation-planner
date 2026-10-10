@@ -53,7 +53,9 @@ USED BY:    every other module of the project:
             search/world_view.py, search/cost.py, search/algorithms.py,
             agents/base.py, agents/evacuee.py, sim/engine.py, sim/scenario.py,
             sim/run.py, eval/metrics.py, eval/quick_compare.py,
-            viz/animate.py,
+            viz/animate.py, and in Phase 2 coordination/reservation.py,
+            coordination/priority.py, search/space_time.py,
+            agents/shelter.py, agents/coordinated.py, eval/harness.py,
             and the tests: tests/test_graph.py, test_map_generator.py,
             test_hazard.py, test_environment.py, test_world_view.py,
             test_cost.py, test_algorithms.py, test_agent_base.py,
@@ -396,3 +398,6 @@ CHANGELOG
                      their tests; load_map / save_map raises completed. New
                      LIMITATIONS: save_map -> load_map can change neighbour
                      order for hand-written maps (OI-004); line endings.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

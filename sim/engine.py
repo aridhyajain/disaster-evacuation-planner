@@ -4,7 +4,10 @@
 is always these five phases in this order:
 
     1. ARRIVALS   agents whose crossing is finished leave their road and stand at the far
-                  node; at a shelter they are ARRIVED with evacuation time ``t``.
+                  node; at a shelter they are ARRIVED with evacuation time ``t``. With a
+                  shelter registry (``Simulation(shelters=...)``, Phase 2) an agent at a
+                  shelter node is ARRIVED only if the shelter admits it; otherwise it stays
+                  AT_NODE there (it passes through, or replans).
     2. DECIDE     every AT_NODE or STRANDED agent, in acting order: perceive, then decide.
     3. ACT / MOVE every AT_NODE agent, in acting order: act. A Move enters the road if the
                   environment allows it, otherwise the agent waits at its node.
@@ -25,6 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agents.base import Agent, AgentStatus, Move, Observation, Wait
+from agents.shelter import ShelterRegistry
 from env.environment import Environment, StepReport
 from env.graph import EdgeKey, InvalidValueError, NodeId, NodeType, edge_key
 from eval.metrics import MetricsCollector, RunResult
@@ -167,6 +171,7 @@ class Simulation:
         agents: Iterable[Agent],
         config: SimConfig = SimConfig(),
         order_key: Callable[[Agent], Any] | None = None,
+        shelters: ShelterRegistry | None = None,
     ) -> None:
         """Set up a run.
 
@@ -174,15 +179,24 @@ class Simulation:
             env: A fresh environment (clock 0, no agent on any road). The simulation takes
                 ownership: nothing else may step it or move agents through it.
             agents: The agents, each AT_NODE at a node of ``env.graph``, with unique ids.
-                An agent that starts on a shelter is ARRIVED at once with evacuation time 0.
+                An agent that starts on a shelter is ARRIVED at once with evacuation time 0
+                (with ``shelters``: only if that shelter admits it).
             config: Run settings.
             order_key: Sort key that fixes the order in which agents decide and act in each
                 timestep; ties are broken by ``agent_id``. ``None`` = ascending ``agent_id``.
                 It is evaluated once per timestep, after the arrivals.
+            shelters: Shelter admission (Phase 2, DD-027). ``None`` (the default) keeps the
+                Phase 1 rule: reaching any shelter node ends the journey. With a
+                ``ShelterRegistry`` (one shelter agent per shelter node of the map), an agent
+                standing at a shelter node is ARRIVED only if ``shelters.admits`` it; the
+                admission is recorded in the registry. Every agent must then have
+                ``supports_shelter_admission`` True.
 
         Raises:
             InvalidValueError: If an argument has the wrong type, the environment is not
-                fresh, agent ids repeat, or an agent is not AT_NODE at a known node.
+                fresh, agent ids repeat, an agent is not AT_NODE at a known node, the registry
+                does not match the map's shelters, or an agent does not support shelter
+                admission.
         """
         if not isinstance(env, Environment):
             raise InvalidValueError(f"env must be an Environment, got {env!r}")
@@ -190,6 +204,16 @@ class Simulation:
             raise InvalidValueError(f"config must be a SimConfig, got {config!r}")
         if order_key is not None and not callable(order_key):
             raise InvalidValueError(f"order_key must be None or a callable, got {order_key!r}")
+        if shelters is not None:
+            if not isinstance(shelters, ShelterRegistry):
+                raise InvalidValueError(
+                    f"shelters must be None or a ShelterRegistry, got {shelters!r}"
+                )
+            if sorted(shelters.nodes()) != sorted(env.graph.shelters()):
+                raise InvalidValueError(
+                    "the shelter registry must have exactly one shelter agent per shelter "
+                    f"node of map {env.graph.name!r}"
+                )
         if env.time != 0:
             raise InvalidValueError(
                 f"the simulation clock starts at 0, but the environment is at time {env.time}"
@@ -209,6 +233,12 @@ class Simulation:
                 raise InvalidValueError(f"{agent!r} is at an unknown node of map {graph.name!r}")
             if agent.status is not AgentStatus.AT_NODE:
                 raise InvalidValueError(f"{agent!r} must start with status AT_NODE")
+            if shelters is not None and not agent.supports_shelter_admission:
+                raise InvalidValueError(
+                    f"{agent!r} does not support shelter admission (a refused agent would wait "
+                    f"at the shelter for ever); use shelters=None or an agent class whose "
+                    f"supports_shelter_admission is True"
+                )
         agent_list.sort(key=lambda agent: agent.agent_id)
         ids = [agent.agent_id for agent in agent_list]
         if len(set(ids)) != len(ids):
@@ -218,6 +248,7 @@ class Simulation:
         self._agents: tuple[Agent, ...] = tuple(agent_list)
         self._config = config
         self._order_key = order_key
+        self._shelters = shelters
         self._transit: dict[int, _Transit] = {}
         self._metrics = MetricsCollector(
             graph, ids, config.effective_cutoff, seed=config.seed, planner=config.planner
@@ -225,10 +256,13 @@ class Simulation:
         self._trace: list[StepSnapshot] = []
         self.record_trace: bool = False
 
-        for agent in self._agents:
-            if graph.node_type(agent.node) is NodeType.SHELTER:
-                agent.status = AgentStatus.ARRIVED
-                self._metrics.record_arrival(agent.agent_id, 0, agent.node)
+        if shelters is None:
+            for agent in self._agents:
+                if graph.node_type(agent.node) is NodeType.SHELTER:
+                    agent.status = AgentStatus.ARRIVED
+                    self._metrics.record_arrival(agent.agent_id, 0, agent.node)
+        else:
+            self._admit_at_shelters(0)
 
     # ------------------------------------------------------------------ state
 
@@ -251,6 +285,11 @@ class Simulation:
     def metrics(self) -> MetricsCollector:
         """The collector this simulation feeds."""
         return self._metrics
+
+    @property
+    def shelters(self) -> ShelterRegistry | None:
+        """The shelter registry that decides admission, or ``None`` (Phase 1 rule)."""
+        return self._shelters
 
     @property
     def time(self) -> int:
@@ -317,12 +356,16 @@ class Simulation:
             env.leave_edge(transit.origin, transit.target)
             del self._transit[agent.agent_id]
             agent.node = transit.target
-            if graph.node_type(transit.target) is NodeType.SHELTER:
+            if self._shelters is None and graph.node_type(transit.target) is NodeType.SHELTER:
                 agent.status = AgentStatus.ARRIVED
                 self._metrics.record_arrival(agent.agent_id, now, transit.target)
                 arrived.append(agent.agent_id)
             else:
                 agent.status = AgentStatus.AT_NODE
+        if self._shelters is not None:
+            # Admission (DD-027): every AT_NODE agent standing at a shelter node, the ones
+            # that just arrived and the ones that were already there, by ascending id.
+            arrived.extend(self._admit_at_shelters(now))
 
         # 2. DECIDE: everyone plans against the same state, before anyone moves.
         order = self._acting_order()
@@ -417,6 +460,25 @@ class Simulation:
         )
 
     # ------------------------------------------------------------------ internals
+
+    def _admit_at_shelters(self, now: int) -> list[int]:
+        """Admit every AT_NODE agent at a shelter node that the registry admits.
+
+        Agents are considered by ascending id. Admitted agents become ARRIVED with evacuation
+        time ``now``. Returns their ids, ascending.
+        """
+        shelters = self._shelters
+        assert shelters is not None
+        admitted: list[int] = []
+        for agent in self._agents:
+            if agent.status is not AgentStatus.AT_NODE or not shelters.is_shelter(agent.node):
+                continue
+            if shelters.admits(agent.agent_id, agent.node):
+                shelters.admit(agent.agent_id, agent.node)
+                agent.status = AgentStatus.ARRIVED
+                self._metrics.record_arrival(agent.agent_id, now, agent.node)
+                admitted.append(agent.agent_id)
+        return admitted
 
     def _acting_order(self) -> tuple[Agent, ...]:
         """The agents in the order they decide and act in this timestep."""

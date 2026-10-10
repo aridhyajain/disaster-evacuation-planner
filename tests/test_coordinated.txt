@@ -1,0 +1,76 @@
+FILE:   tests/test_coordinated.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for agents/coordinated.py: planning and reserving, following the
+schedule, every replan trigger, release before replanning, shelter places,
+no open shelter; and full coordinated runs on the stress maps (zero capacity
+violations, plans followed exactly, same fire and start nodes as the
+baselines, determinism, Phase 1 numbers unchanged).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_coordinated.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/coordinated.py, agents/shelter.py, agents/base.py,
+            agents/evacuee.py, coordination/reservation.py,
+            search/space_time.py, search/cost.py, search/world_view.py,
+            env/environment.py, env/graph.py, env/hazard.py, sim/engine.py,
+            sim/scenario.py; numpy; pytest; maps/campus.json,
+            maps/city_grid_tight.json, maps/city_grid_overfull.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  gate(), two_shelters(), lookahead()   small maps (see their docstrings)
+  World      environment (speed 1) + shared table, registry and TraversalTimes;
+             .agent(...) builds a CoordinatedAgent, .simulation(...) a
+             Simulation with the registry
+  Intruder   an agent without reservations (to provoke a refused entry)
+  NoPeekGraph
+
+Tests - one agent / a few agents
+  test_initial_state, test_first_decide_plans_and_reserves
+  test_second_agent_waits_its_turn_and_is_never_refused
+  test_a_full_shelter_sends_later_agents_to_the_next_one
+  test_no_open_shelter_strands_without_calling_the_planner
+  test_any_blocked_road_ahead_triggers_a_replan      (two roads ahead)
+  test_a_refused_entry_makes_the_agent_replan_off_schedule
+  test_losing_the_shelter_place_triggers_a_replan
+  test_replanning_releases_future_slots_but_keeps_the_past
+  test_goals_restrict_the_shelters
+  test_the_agent_never_reads_dynamic_state_from_the_graph
+  test_act_waits_unless_at_node_and_on_time
+  test_constructor_validation
+
+Tests - full runs (fixture tight_runs: city_grid_tight, 100 agents, seeds 0-5)
+  test_no_capacity_violation_on_the_tight_map
+  test_plans_are_followed_exactly       evacuation time = plan.arrival_time;
+                                        never off_schedule / off_plan
+  test_reservations_never_exceed_capacity
+  test_same_fire_and_start_nodes_as_the_baselines
+  test_overfull_map_shelters_at_most_its_capacity     (<= 90 of 100)
+  test_coordinated_runs_are_deterministic
+  test_baseline_agents_are_unchanged_by_phase_2       HANDOFF Phase 1 numbers
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_coordinated.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Full runs use 6 seeds of city_grid_tight to keep the suite fast; the
+  20-seed numbers are produced by python -m eval.harness.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

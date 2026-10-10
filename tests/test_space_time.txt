@@ -1,0 +1,92 @@
+FILE:   tests/test_space_time.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for search/space_time.py: space-time A* (waiting, reservations,
+blocked roads, no path, finite state space), the timing carried by
+SpaceTimeResult, an independent brute-force oracle, and TraversalTimes.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_space_time.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: search/space_time.py, search/algorithms.py, search/cost.py,
+            search/world_view.py, coordination/reservation.py,
+            env/environment.py, env/graph.py, env/hazard.py; numpy; pytest;
+            maps/tiny.json, maps/campus.json, maps/city_grid.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  FreeView / BlockedView   stub WorldViews (no risk, no congestion; chosen
+                           roads blocked)
+  NoPeekGraph              fails the test if hazard / occupancy / congestion /
+                           capacity is read from the graph
+  bottleneck()             a - s (length 2, capacity 1) and the detour
+                           a - d - s (3 + 3, capacity 5)
+  unit_times(graph)        TraversalTimes at speed 1
+  search(graph, start, table, **kwargs)
+                           space_time_astar with a free view and wait cost 1
+  oracle(...)              INDEPENDENT reference: Dijkstra on the explicit
+                           time-expanded graph (waits allowed everywhere up to a
+                           horizon); no canonical states, no heuristic
+
+Tests - result type and equivalence with A*
+  test_result_is_a_search_result_with_timing
+  test_empty_table_gives_the_astar_route_and_effort
+                           every node of tiny, campus, city_grid (after a fire):
+                           same path and nodes_expanded as astar; arrivals are
+                           the cumulative traversal times; no waits
+  test_start_time_shifts_the_whole_schedule
+  test_start_is_a_goal
+
+Tests - reservations
+  test_waits_for_a_reserved_bottleneck_when_waiting_is_cheaper
+  test_takes_the_detour_when_waiting_is_dearer
+  test_a_slot_freed_at_t_plus_T_is_usable_at_t_plus_T   (DD-012)
+  test_reservations_in_the_middle_of_the_route
+  test_the_plan_can_always_be_reserved
+                           150 agents plan one after another on city_grid;
+                           every crossing fits; no slot above capacity
+  test_matches_an_independent_time_expanded_dijkstra
+                           60 random tables, blocked roads, wait costs and
+                           start times on tiny, every start node: same optimum
+                           (or both "no path"); cost = path_cost; search_cost =
+                           cost + wait_cost * wait_steps; the cases really
+                           include waits, detours and unreachable goals
+
+Tests - blocked roads, no path, the world
+  test_blocked_roads_are_never_used
+  test_no_path_terminates_and_counts_the_reachable_states
+  test_a_long_reservation_delays_but_does_not_prevent
+  test_goals_restrict_the_search
+  test_search_never_reads_dynamic_state_or_capacity_from_the_graph
+  test_out_of_range_view_values_raise
+  test_results_are_deterministic
+
+Tests - validation and TraversalTimes
+  test_invalid_arguments (parametrised), test_invalid_reservations_and_start,
+  test_traversal_times_copy_the_environment,
+  test_traversal_times_reject_bad_values
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_space_time.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The oracle uses a fixed horizon (L + 40), enough for tiny; it is the
+  reference only for maps of that size.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

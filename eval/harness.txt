@@ -1,0 +1,110 @@
+FILE:   eval/harness.py
+PHASE:  2 (evaluation harness)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+The Phase 2 evaluation harness: runs every method on identical scenarios over
+the seeds 0 .. N-1 and reports mean (sample std) per metric. It EXTENDS
+eval/quick_compare.py (DD-019, DD-030) rather than replacing it:
+
+  methods  bfs, ucs, astar (independent A*), static (quick_compare's four,
+           same planner / replan settings) + coordinated (space-time A*,
+           reservation table, shelter admission, priority order)
+  columns  quick_compare's ten (same keys, headers and meanings: DD-020
+           replans without no_plan retries, DD-021 no peak_congestion) +
+           exposure (mean_exposure) and mean_cong (mean_congestion)
+
+Every run is build_scenario(<map path>, n_agents, seed, ...), so for a given
+seed every method faces the same fire and the same start nodes (DD-015,
+DD-023). For the four baselines the ten shared columns are equal to
+quick_compare.compare with the same arguments (tested). quick_compare itself is
+unchanged and still prints the Phase 1 table.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/quick_compare.py (METHODS, COLUMNS, ComparisonRow, Stat,
+            _stat, split_replans), eval/metrics.py (RunResult), sim/run.py
+            (int_at_least, unit_float, map_argument, resolve_map_path),
+            sim/scenario.py (build_scenario), env/graph.py, env/hazard.py;
+            argparse, dataclasses, json, sys, pathlib, types,
+            collections.abc (stdlib).
+USED BY:    tests/test_harness.py; the command line python -m eval.harness.
+            Planned: Phase 3's full experiments (sweeps over the same rows).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class Method (frozen) ---------------------------------------------------------
+Method(label, planner, replan, coordinated=False): how build_scenario is
+called for one method.
+
+Constants
+  METHODS       tuple of Method: bfs, ucs, astar, static, coordinated
+  COLUMNS       quick_compare.COLUMNS + (mean_exposure, "exposure", ...),
+                (mean_congestion, "mean_cong", ...)
+  TWO_DECIMALS  read-only mapping: columns printed with two decimals
+
+--- class HarnessRow(ComparisonRow) (frozen) --------------------------------------
+All fields of ComparisonRow plus coordinated (bool), mean_exposure (Stat),
+mean_congestion (Stat).
+
+method_by_label(label) -> Method        InvalidValueError if unknown
+run_one(map_path, n_agents, seed, method, *, hazard_type, n_ignitions,
+        max_steps, cutoff, vulnerable_share) -> RunResult
+run_all(map_path, n_agents, n_seeds=20, *, methods=None, ...) ->
+        dict[label, list[RunResult]]   the raw per-seed results (seed order)
+aggregate(method, results) -> HarnessRow
+compare(map_path, n_agents, n_seeds=20, *, methods=None, hazard_type,
+        n_ignitions, max_steps, cutoff, vulnerable_share) -> list[HarnessRow]
+  methods: labels in the wanted order; None = all METHODS.
+  raises:  InvalidValueError (n_seeds not an int >= 1, empty / repeated /
+           unknown methods, anything build_scenario rejects),
+           MapFormatError / FileNotFoundError.
+format_table(rows) -> str               mean (std) table with a legend
+rows_to_json(rows) -> str               list of row objects; Stat as
+                                        {mean, std, n}
+build_parser(), main(argv) -> int       0 ok, 2 bad arguments, 1 the JSON file
+                                        cannot be written
+
+Command line:
+  python -m eval.harness --map NAME|PATH --agents N --seeds S
+      [--methods a,b,...] [--hazard fire|flood|earthquake] [--ignitions K]
+      [--max-steps N] [--cutoff N] [--vulnerable P] [--json PATH]
+  --vulnerable is passed to every method, but only the coordinated method
+  uses mobility class (its PriorityOrder); the baseline rows do not change.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+python -m eval.harness --map city_grid_tight --agents 100 --seeds 20
+python -m eval.harness --map city_grid_overfull --agents 100 --methods astar,coordinated
+
+from eval.harness import compare, format_table
+print(format_table(compare("maps/city_grid_tight.json", 100, 20)))
+
+Measured (2026-10-11), city_grid_tight, 100 agents, seeds 0..19, fire:
+  method      %evac  mean_t  worst_t  wait_steps  cap_viol  nodes_exp
+  astar       99.0   6.3     18.2     132.7       6.2       1356
+  coordinated 99.4   5.3     11.8       2.1       0.0       2501
+(the full table is in HANDOFF.md, Phase 2).
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Means and sample standard deviations only; no confidence intervals or paired
+  tests (run_all returns the per-seed results for those).
+- One map, hazard preset and agent count per call; parameter sweeps are left
+  to Phase 3's experiments.
+- The coordinated method expands more search states than independent A*
+  (time-expanded states); nodes_exp counts states for it (DD-010).
+- 5 methods x 20 seeds x 100 agents on city_grid_tight take about 13 s on a
+  laptop; city_grid_overfull is slower because stranded coordinated agents
+  retry searches that explore the whole reachable state space.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

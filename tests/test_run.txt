@@ -73,6 +73,16 @@ Tests - map resolution
 Test - module entry
   test_runs_as_a_module                       subprocess: python -m sim.run
 
+Tests - Phase 2 options
+  test_coordinated_flag_runs_the_coordinated_method   city_grid_tight seed 7:
+                                                      0 violations; JSON equals
+                                                      build_scenario(...,
+                                                      coordinated=True)
+  test_vulnerable_option_reaches_the_scenario
+  test_coordinated_conflicts_are_reported             with --static or another
+                                                      planner: exit 2, "error:"
+  test_bad_vulnerable_share_is_rejected
+
 ================================================================================
 EXAMPLE USAGE
 ================================================================================
@@ -97,3 +107,5 @@ CHANGELOG
                      the written GIFs, the value reaches save_gif, harmless
                      without --gif) and three bad-value cases; the map-name
                      tests include city_grid_overfull.
+2026-10-11  Ratul    Phase 2: tests of --coordinated and --vulnerable; the
+                     Phase 1 tests are unchanged.

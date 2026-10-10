@@ -1,0 +1,59 @@
+FILE:   tests/test_shelter.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for agents/shelter.py: ShelterAgent capacity bookkeeping and the
+ShelterRegistry's open shelters, one-reservation rule and admission rule.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_shelter.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/shelter.py, agents/base.py, env/graph.py; pytest;
+            maps/campus.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  registry()   shelters 'n' (2 places) and 'f' (1 place)
+
+Tests - ShelterAgent
+  test_new_shelter_is_empty_and_open            (and not an Agent subclass)
+  test_reservations_and_admissions_share_the_capacity
+  test_admits_only_with_a_reservation
+  test_an_agent_cannot_hold_two_places
+  test_shelter_agent_validation, test_agent_ids_are_validated
+
+Tests - ShelterRegistry
+  test_registry_from_a_map                      capacities of campus
+  test_open_shelters_close_on_reservations
+  test_one_reservation_per_agent
+  test_admission_rules                          own place / pass-through /
+                                                walk-in / place reserved for
+                                                another agent
+  test_admit_converts_the_reservation
+  test_registry_never_exceeds_capacity
+  test_unknown_shelters_raise
+  test_reserving_at_a_full_shelter_raises_and_changes_nothing
+  test_registry_validation
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_shelter.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The engine side of admission is tested in tests/test_engine.py.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

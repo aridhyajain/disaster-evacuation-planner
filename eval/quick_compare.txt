@@ -23,6 +23,8 @@ same loop - one scenario per (method, seed), a RunResult per run, aggregate into
 rows - and add the coordinated planner, more metrics, parameter sweeps,
 confidence intervals and plots. Phase 2 should extend METHODS / COLUMNS and
 ComparisonRow here (or move them to eval/harness.py) rather than start over.
+(Phase 2, DD-030: done in eval/harness.py, which imports and extends them;
+this module is unchanged, so its table and its tests stay the Phase 1 ones.)
 The rows are returned as data (compare()), the table is only a view of them.
 
 ================================================================================
@@ -61,7 +63,9 @@ DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError), env/hazard.py
             (int_at_least, map_argument, resolve_map_path), sim/scenario.py
             (build_scenario); numpy (third party); argparse, collections.abc,
             dataclasses, pathlib, sys (stdlib).
-USED BY:    tests/test_quick_compare.py. Planned: the Phase 2 harness.
+USED BY:    tests/test_quick_compare.py; eval/harness.py (Phase 2: imports
+            METHODS, COLUMNS, ComparisonRow, Stat, _stat and split_replans and
+            extends them), tests/test_harness.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -148,7 +152,8 @@ LIMITATIONS / KNOWN ISSUES
 - A run that strands agents lasts max_steps, and the stranded agents add a
   "no_plan" retry every 5 timesteps each, so the no_plan column is dominated by
   a few seeds.
-- One map, one hazard preset and one agent count per call; sweeps are Phase 2.
+- One map, one hazard preset and one agent count per call. The coordinated
+  method is in eval/harness.py, not here.
 - 4 methods x 20 seeds x 100 agents takes about 6 s on a laptop.
 - Seeds are the integers 0 .. N-1; there is no option for other seeds.
 
@@ -163,3 +168,6 @@ CHANGELOG
                      with their defaults; DEPENDS ON lists collections.abc; note
                      that the three city_grid maps differ only in cap_viol.
                      Code: one comment updated, no behaviour change.
+2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
+                     modules; 'Planned' notes replaced by what Phase 2 built.
+                     No behaviour change in this file's module.

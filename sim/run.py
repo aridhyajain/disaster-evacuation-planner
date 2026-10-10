@@ -4,6 +4,7 @@
     python -m sim.run --map city_grid_tight --agents 100 --seed 4 --gif outputs/run.gif
     python -m sim.run --map city_grid --agents 100 --seed 6 --gif outputs/long.gif --gif-step 5
     python -m sim.run --map tiny --agents 10 --animate
+    python -m sim.run --map city_grid_tight --agents 100 --seed 7 --coordinated
 
 It builds a scenario with ``sim.scenario.build_scenario``, runs it, prints a readable summary
 of the ``RunResult`` and optionally writes a JSON file, a PNG of the final frame, a GIF, or
@@ -145,6 +146,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default: max-steps)")
     parser.add_argument("--static", action="store_true",
                         help="static-route baseline: agents never replan")
+    parser.add_argument("--coordinated", action="store_true",
+                        help="coordinated method (Phase 2): space-time A* with a shared "
+                        "reservation table, shelter admission and priority ordering; needs "
+                        "--planner astar and no --static")
+    parser.add_argument("--vulnerable", type=unit_float, default=0.0, metavar="P",
+                        help="share of vulnerable agents (mobility class 1), 0..1 (default 0)")
     parser.add_argument("--animate", action="store_true",
                         help="open an interactive animation window after the run")
     parser.add_argument("--gif", type=output_path(".gif"), default=None, metavar="PATH",
@@ -171,8 +178,13 @@ def format_summary(
     n_ignitions: int,
     replan: bool,
     max_steps: int,
+    coordinated: bool = False,
 ) -> str:
-    """Render a ``RunResult`` as the readable text block that ``main`` prints."""
+    """Render a ``RunResult`` as the readable text block that ``main`` prints.
+
+    ``coordinated=True`` describes the run as the coordinated method (Phase 2) in the
+    ``planner`` line; everything else is printed the same way for every method.
+    """
 
     def number(value: float | int | None, digits: int = 1) -> str:
         return "-" if value is None else f"{value:.{digits}f}"
@@ -190,7 +202,12 @@ def format_summary(
         f"  hazard     {hazard_name}: spread_prob {hazard_params.spread_prob:g}, growth_rate "
         f"{hazard_params.growth_rate:g}, block_threshold {hazard_params.block_threshold:g}, "
         f"{n_ignitions} ignition(s)",
-        f"  planner    {result.planner}, " + ("replanning on" if replan else "static route (no replanning)"),
+        f"  planner    {result.planner}, "
+        + (
+            "space-time A*, reservations, shelter admission, priority order"
+            if coordinated
+            else ("replanning on" if replan else "static route (no replanning)")
+        ),
         f"  run        seed {result.seed}, {result.n_agents} agents, max {max_steps} steps, "
         f"cutoff {result.cutoff}",
         "Results",
@@ -261,6 +278,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             replan=not args.static,
             max_steps=args.max_steps,
             cutoff=args.cutoff,
+            coordinated=args.coordinated,
+            vulnerable_share=args.vulnerable,
         )
     except (InvalidValueError, MapFormatError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -271,7 +290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         format_summary(
             result, sim.env.graph, sim.env.graph.name, args.hazard, hazard_params, args.ignitions,
-            not args.static, args.max_steps,
+            not args.static, args.max_steps, coordinated=args.coordinated,
         )
     )
 

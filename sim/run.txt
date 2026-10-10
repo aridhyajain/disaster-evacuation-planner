@@ -44,6 +44,16 @@ OPTIONS
 --cutoff N          timesteps for the "evacuated before cutoff" metric, int >= 0.
                     Default: max-steps.
 --static            static-route baseline: replan=False.
+--coordinated       the coordinated method (Phase 2): build_scenario(...,
+                    coordinated=True): space-time A* with a shared
+                    reservation table, shelter admission and priority
+                    ordering. Needs --planner astar (the default) and no
+                    --static; otherwise exit code 2 with "error: ...".
+--vulnerable P      share of vulnerable agents (mobility class 1), float in
+                    [0, 1]. Default 0 (nobody). Drawn from the scenario's
+                    third random stream (sim/scenario.txt). Only the
+                    coordinated method uses mobility class (PriorityOrder);
+                    a baseline run is identical with or without it.
 --animate           open an interactive window (needs a display).
 --gif PATH          write an animated GIF (name must end in .gif).
 --gif-step N        with --gif: use every Nth timestep as a frame, int >= 1.
@@ -101,7 +111,8 @@ DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError, RoadGraph),
             argparse, collections.abc, dataclasses, json, pathlib, sys
             (stdlib).
 USED BY:    eval/quick_compare.py (resolve_map_path, int_at_least,
-            map_argument), tests/test_run.py.
+            map_argument), eval/harness.py (the same and unit_float),
+            tests/test_run.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -128,11 +139,14 @@ the repository root.
 Sorted names of maps/*.json without the suffix.
 
 --- format_summary(result, graph, map_name, hazard_name, hazard_params,
-                    n_ignitions, replan, max_steps) -> str ------------------------
-The text block that main() prints.
+                    n_ignitions, replan, max_steps,
+                    coordinated=False) -> str ------------------------------------
+The text block that main() prints. With coordinated=True the planner line
+reads "coordinated, space-time A*, reservations, shelter admission,
+priority order"; every other line is the same for every method.
 
 --- argparse type= helpers --------------------------------------------------------
-Public so that eval/quick_compare.py shares them. Each returns (or is) a
+Public so that eval/quick_compare.py and eval/harness.py share them. Each returns (or is) a
 function str -> value that raises argparse.ArgumentTypeError with the message
 shown to the user.
 int_at_least(minimum: int) -> Callable[[str], int]
@@ -154,6 +168,8 @@ EXAMPLE USAGE
 ================================================================================
 venv/Scripts/python.exe -m sim.run --map tiny --agents 10 --animate
 venv/Scripts/python.exe -m sim.run --map campus --agents 50 --seed 3 --static
+venv/Scripts/python.exe -m sim.run --map city_grid_tight --agents 100 --seed 7 \
+    --coordinated --gif outputs/tight_seed7_coordinated.gif
 venv/Scripts/python.exe -m sim.run --map city_grid --hazard flood --ignitions 3 \
     --spread 0.2 --json outputs/flood.json --png outputs/flood.png
 
@@ -163,7 +179,8 @@ assert main(["--map", "tiny", "--agents", "5", "--seed", "1"]) == 0
 ================================================================================
 LIMITATIONS / KNOWN ISSUES
 ================================================================================
-- All agents share one planner and one replan flag (build_scenario).
+- All agents share one planner and one replan flag (build_scenario); a run
+  is either all baseline agents or all coordinated agents.
 - No option for the cost weights (alpha, beta), the speed, the ignition roads
   or the retry interval; use build_scenario directly for those.
 - --animate needs an interactive matplotlib backend; with only Agg the window
@@ -187,3 +204,7 @@ CHANGELOG
                      graph give the same run); city_grid_overfull in the list
                      of maps; the argparse helpers documented one by one;
                      DEPENDS ON / USED BY corrected.
+2026-10-11  Ratul    Phase 2: options --coordinated and --vulnerable;
+                     format_summary gains coordinated=False (keyword, default
+                     keeps the Phase 1 text). Without the new options every
+                     run and every summary is exactly as before.

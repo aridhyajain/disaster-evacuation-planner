@@ -1,0 +1,116 @@
+FILE:   coordination/reservation.py
+PHASE:  2 (coordinated planning)
+AUTHOR: Ratul
+
+================================================================================
+WHAT A RESERVATION IS   (read this first)
+================================================================================
+A reservation is one (road, timestep) SLOT. A road of capacity c can hold at
+most c reservations in each timestep (DD-002: capacity = agents on the road at
+the same time, both directions together).
+
+A crossing of road e that starts at clock t and takes T timesteps
+(Environment.traversal_time) claims the slots
+
+        (e, t), (e, t + 1), ..., (e, t + T - 1)
+
+which are EXACTLY the timesteps in which the simulation engine counts the agent
+on the road (DD-012). The slot (e, t + T) is free again: another agent may
+enter the road at t + T. Because the two definitions are identical, a set of
+plans that fits in the table can never be refused entry by the engine, as long
+as every agent follows its plan.
+
+Roads are keyed by edge_key (DD-001): (u, v) and (v, u) are the same road and
+draw on the same capacity. NODES ARE NOT RESERVED: nodes have no capacity in
+the environment (DD-004), so any number of agents may wait at a node.
+
+================================================================================
+PURPOSE
+================================================================================
+The shared reservation table of cooperative A* (methodology section 4): every
+coordinated agent claims the slots of its planned crossings here, and later
+searches (search/space_time.py) treat a full slot as blocked.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, edge_key, EdgeKey, NodeId,
+            InvalidValueError, UnknownEdgeError); numbers (stdlib).
+USED BY:    search/space_time.py (reads the table), agents/coordinated.py
+            (reserves and releases), sim/scenario.py (creates one table per
+            coordinated scenario), tests/test_reservation.py,
+            tests/test_space_time.py, tests/test_coordinated.py,
+            tests/test_scenario.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class ReservationConflictError(InvalidValueError) ---------------------------
+Raised by reserve_crossing when a slot of the crossing is already full.
+
+--- class ReservationTable --------------------------------------------------------
+ReservationTable(graph: RoadGraph)
+  Empty table for the roads of graph. The capacity of every road is COPIED at
+  construction (topology is static), so the table never reads the graph again
+  and a search that asks the table never reads graph.capacity.
+  raises:  InvalidValueError if graph is not a RoadGraph.
+
+len(table) -> int                 total number of reserved slots
+
+capacity(u, v) -> int             capacity of road u - v (either order)
+count(u, v, t: int >= 0) -> int   reservations of road u - v at timestep t
+is_free(u, v, t) -> bool          count < capacity
+can_cross(u, v, start: int >= 0, duration: int >= 1) -> bool
+  True if every slot start .. start + duration - 1 of the road is free.
+end_time() -> int
+  1 + the latest reserved timestep, 0 for an empty table. From this clock on
+  nothing is reserved anywhere. (Past slots that were kept by release count
+  too, so end_time can lie in the past; space_time_astar uses
+  max(start_time, end_time()).)
+held_by(agent_id: int >= 0) -> tuple[(edge_key, t), ...]
+  The slots of one agent, sorted by time then road.
+
+reserve_crossing(agent_id, u, v, start, duration) -> None
+  Claims start .. start + duration - 1 of road u - v for agent_id. ALL OR
+  NOTHING: if any slot is full nothing is reserved.
+  raises:  ReservationConflictError if a slot is full; InvalidValueError for a
+           bad agent_id / start / duration; UnknownEdgeError for no such road.
+release(agent_id, from_time: int = 0) -> int
+  Gives back the agent's slots with timestep >= from_time and returns how many.
+  Slots before from_time (the past) are kept as a record. release(id) gives
+  back everything.
+
+All timesteps, agent ids and durations must be ints (bool rejected); every
+method raises InvalidValueError otherwise and UnknownEdgeError for a road that
+is not in the table.
+
+side effects: only the table itself. The table never touches the environment,
+the graph, or any random Generator.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from coordination.reservation import ReservationTable
+
+table = ReservationTable(env.graph)
+if table.can_cross("a", "b", 4, 2):
+    table.reserve_crossing(7, "a", "b", 4, 2)     # agent 7 on a-b at 4 and 5
+table.release(7, from_time=5)                      # replanning at clock 5
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- First come, first served: nothing takes a slot away from its holder
+  (no pre-emption by priority, DD-028).
+- No node reservations and no special treatment of head-on traffic: both
+  directions share the capacity (DD-001), which is the engine's rule too.
+- Past slots are never purged; a run of 300 timesteps with 100 agents keeps at
+  most a few thousand small entries.
+- The table trusts the agents: it does not check that a crossing's duration is
+  the road's real traversal time. CoordinatedAgent always reserves the
+  durations its space-time plan was built with (TraversalTimes).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-11  Ratul  Initial version (Phase 2).

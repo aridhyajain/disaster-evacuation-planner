@@ -20,6 +20,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
 from numbers import Integral
+from typing import ClassVar
 
 from env.graph import InvalidValueError, NodeId
 from search.world_view import WorldView
@@ -101,7 +102,13 @@ class Agent(ABC):
     ``AT_NODE``, ``ON_EDGE`` and ``ARRIVED``. The agent itself may only switch between
     ``AT_NODE`` and ``STRANDED`` (in ``decide``), and it maintains the four counters, which
     the metrics read.
+
+    Class attribute ``supports_shelter_admission`` (Phase 2, DD-027): False here. A subclass
+    sets it to True if it copes with a shelter that refuses it (it must replan rather than
+    wait at the shelter for ever). ``Simulation(shelters=...)`` accepts only such agents.
     """
+
+    supports_shelter_admission: ClassVar[bool] = False
 
     def __init__(
         self, agent_id: int, node: NodeId, view: WorldView, mobility_class: int = 0

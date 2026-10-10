@@ -129,6 +129,28 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
   (`bfs`, `ucs`, `astar`, `static`), the ten columns and the seed convention (seeds `0 .. N-1`): see
   `eval/quick_compare.txt`. It is the seed of the Phase 2 harness (DD-019); extend it, keep the column
   meanings (DD-020: `replans` excludes the `no_plan` retries; DD-021: do not rank by `peak_congestion`).
+- Phase 2 (all additive; details in `HANDOFF.md`, Phase 2, section 3):
+  - `ReservationTable` (`coordination/reservation.txt`): `(edge_key, t)` slots up to the road
+    capacity; a crossing from `t` with traversal time `T` reserves `t .. t+T-1` (DD-012); nodes are
+    never reserved; first come, first served (DD-028).
+  - `space_time_astar` / `SpaceTimeResult` / `TraversalTimes` (`search/space_time.txt`): a separate
+    planner (DD-011); `cost` keeps its DD-011 meaning, the timing is `arrivals` / `departures`, the
+    objective with waits is `search_cost` (DD-025); one wait step costs `env.speed` by default
+    (DD-026).
+  - `ShelterAgent` / `ShelterRegistry` (`agents/shelter.txt`) and `Simulation(shelters=...)`:
+    shelters close on reservations; an agent is admitted where it holds its place and passes through
+    elsewhere; `None` (default) keeps the Phase 1 rule, which the baselines use (DD-027). Agents
+    declare `supports_shelter_admission`.
+  - `CoordinatedAgent` (`agents/coordinated.txt`): release, search, reserve; replan reasons
+    `no_plan`, `off_plan`, `road_blocked`, `shelter_closed`, `off_schedule` (DD-028).
+  - `PriorityOrder`, `vulnerable_first` (`coordination/priority.txt`) through `order_key`.
+  - `build_scenario(..., order_key=None, coordinated=False, vulnerable_share=0.0, wait_cost=None)`;
+    the defaults give exactly the Phase 1 scenarios; `mobility_rng(seed)` is child 2 of
+    `SeedSequence(seed).spawn(3)` (DD-029). Further streams: children 3, 4, ...
+  - Evaluation harness `python -m eval.harness` (`eval/harness.txt`): extends `quick_compare` (same
+    ten columns and meanings plus `exposure`, `mean_cong`; methods `bfs`, `ucs`, `astar`, `static`,
+    `coordinated`); `quick_compare` itself is unchanged (DD-030).
+  - No new `Action` type in Phase 2 (DD-031).
 - Sample maps `tiny`, `campus`, `city_grid` and the two stress maps on the `city_grid` layout (DD-024):
   `city_grid_tight` (3 shelters of capacity 35 = 105 places: 100 agents fit, but not in the nearest
   shelters) and `city_grid_overfull` (3 x 30 = 90 places: 100 agents cannot all fit). See `README.md` and
@@ -147,15 +169,22 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
     (`RoadGraph.copy()` keeps the neighbour order, DD-023), split the stress map into `city_grid_tight`
     and `city_grid_overfull` (DD-024), added `--gif-step`, the rules test (`tests/test_rules.py`) and
     `HANDOFF.md`. How to run all of it: `README.md`.
-  - Still open: OI-002 (shelter admission, for Phase 2) and OI-004 (`save_map` -> `load_map` can change
-    the neighbour order of a hand-written map; documented, not fixed). See `docs/design_decisions.md`.
-- Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
-  table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
-  and the evaluation harness. The two baselines already exist as settings of the Phase 1 agent
-  (`replan=False`; `planner="astar"` with `replan=True`), so Phase 2 only has to run them in the harness.
-  Open item OI-002 (shelter admission) is waiting for this phase.
+  - Still open: OI-004 (`save_map` -> `load_map` can change the neighbour order of a hand-written
+    map; documented, not fixed). OI-002 was resolved in Phase 2 (DD-027). See
+    `docs/design_decisions.md`.
+- Phase 2 (Ratul): **complete on branch `phase-2`; handed over in `HANDOFF.md` (Phase 2).**
+  - Done: space-time A* (`search/space_time`), the reservation table and priority ordering
+    (`coordination/`), the shelter agents and shelter admission in the engine (`agents/shelter`,
+    `Simulation(shelters=...)`, OI-002 resolved), the coordinated agent with its replanning triggers
+    (`agents/coordinated`), `build_scenario(..., coordinated=True)`, the CLI options `--coordinated`
+    and `--vulnerable`, and the evaluation harness (`python -m eval.harness`) that runs the four
+    baselines (static routes, BFS, UCS, independent A*) and the coordinated method on identical
+    scenarios. Decisions DD-025 to DD-031. 950 tests.
+  - Result on the target map (`city_grid_tight`, 100 agents, seeds 0-19): 0.0 capacity violations
+    (independent A*: 6.2) with 99.4 % evacuated (99.0 %).
 - Phase 3 (Tarun): not started. Bayesian network, likelihood weighting, responders, communication, the
-  belief-based world view and the full experiments.
+  belief-based world view and the full experiments (extension points in `HANDOFF.md`, Phase 2,
+  section 4).
 
 ## Architecture summary (methodology section 9)
 
