@@ -27,7 +27,7 @@ from env.graph import (
 )
 
 MAPS_DIR = Path(__file__).resolve().parent.parent / "maps"
-SAMPLE_MAPS = ["tiny", "campus", "city_grid"]
+SAMPLE_MAPS = ["tiny", "campus", "city_grid", "city_grid_tight", "city_grid_overfull"]
 
 
 @pytest.fixture
@@ -276,6 +276,65 @@ def test_copy_is_equal_but_independent(graph: RoadGraph) -> None:
     graph.set_occupancy("a", "s2", 3)
     assert clone.hazard("a", "s2") == 0.0
     assert clone.occupancy("a", "s2") == 0
+
+
+def orders(g: RoadGraph) -> dict[str, Any]:
+    """Every ordered list a RoadGraph exposes: nodes, roads, shelters, exits, neighbours."""
+    return {
+        "nodes": g.nodes(),
+        "edges": g.edges(),
+        "shelters": g.shelters(),
+        "exits": g.exits(),
+        "neighbors": {node: g.neighbors(node) for node in g.nodes()},
+    }
+
+
+@pytest.mark.parametrize("name", SAMPLE_MAPS)
+def test_copy_preserves_node_edge_and_neighbour_order(name: str) -> None:
+    g = load_map(MAPS_DIR / f"{name}.json")
+    original = orders(g)
+    clone = g.copy()
+    assert clone.nodes() == g.nodes()
+    assert clone.edges() == g.edges()
+    for node in g.nodes():
+        assert clone.neighbors(node) == g.neighbors(node), node
+    assert orders(clone) == original
+    assert orders(clone.copy()) == original  # a copy of a copy
+    assert orders(clone.copy().copy()) == original
+    assert orders(g) == original  # copying does not reorder the original either
+    assert map_to_dict(clone) == map_to_dict(g)
+
+
+def test_copy_preserves_order_when_roads_were_added_out_of_node_order() -> None:
+    # The roads are added in an order that edges() does not reproduce: copying by re-inserting
+    # the roads in edges() order (what networkx.Graph.copy() does) would list the neighbours of
+    # "c" as ["a", "b", "d"] instead of ["b", "d", "a"].
+    g = RoadGraph("scrambled")
+    for index, node in enumerate("abcd"):
+        g.add_node(node, float(index), 0.0, NodeType.SHELTER if node == "d" else NodeType.EXIT,
+                   5 if node == "d" else None)
+    g.add_edge("c", "b", capacity=1)
+    g.add_edge("d", "c", capacity=1)
+    g.add_edge("c", "a", capacity=1, length=2.0)
+    g.add_edge("a", "b", capacity=1)
+    assert g.neighbors("c") == ["b", "d", "a"]
+    assert g.neighbors("a") == ["c", "b"]
+    clone = g.copy()
+    assert orders(clone) == orders(g)
+    assert orders(clone.copy()) == orders(g)
+
+
+def test_copy_keeps_hazard_and_occupancy_of_every_road() -> None:
+    g = load_map(MAPS_DIR / "campus.json")
+    for index, (u, v) in enumerate(g.edges()):
+        g.set_hazard(u, v, (index % 5) / 4)
+        g.set_occupancy(u, v, index % 3)
+    clone = g.copy()
+    for u, v in g.edges():
+        assert clone.hazard(u, v) == g.hazard(u, v)
+        assert clone.occupancy(u, v) == g.occupancy(u, v)
+        assert clone.length(u, v) == g.length(u, v)
+        assert clone.capacity(u, v) == g.capacity(u, v)
 
 
 # ---------------------------------------------------------------------- unknown nodes / edges

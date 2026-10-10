@@ -15,12 +15,15 @@ class FreeView:
     """A WorldView in which every road is empty, safe and open."""
 
     def risk(self, u: str, v: str) -> float:
+        """No risk on any road."""
         return 0.0
 
     def congestion(self, u: str, v: str) -> float:
+        """No congestion on any road."""
         return 0.0
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """No road is blocked."""
         return False
 
 
@@ -28,16 +31,19 @@ class EchoAgent(Agent):
     """Smallest concrete agent: remembers its observations and always waits."""
 
     def __init__(self, agent_id: int, node: str, view: Any, mobility_class: int = 0) -> None:
+        """Create the agent with an empty list of seen observations."""
         super().__init__(agent_id, node, view, mobility_class)
         self.seen: list[Observation] = []
 
     def perceive(self, obs: Observation) -> None:
+        """Remember the observation."""
         self.seen.append(obs)
 
     def decide(self) -> None:
-        pass
+        """Nothing to decide."""
 
     def act(self) -> Action:
+        """Always wait."""
         return Wait()
 
 

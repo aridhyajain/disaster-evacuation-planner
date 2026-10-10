@@ -40,12 +40,15 @@ DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: env/environment.py (Environment), env/graph.py (InvalidValueError,
             NodeId); typing (stdlib).
-USED BY:    search/cost.py, search/algorithms.py, tests/test_world_view.py,
-            tests/test_cost.py, tests/test_algorithms.py, agents/base.py
-            (every agent holds a view), agents/evacuee.py, sim/scenario.py
-            (one TrueWorldView per agent), tests/test_evacuee.py,
+USED BY:    search/cost.py, search/algorithms.py, agents/base.py (every
+            agent holds a view), agents/evacuee.py, sim/scenario.py (one
+            TrueWorldView per agent), tests/test_world_view.py,
+            tests/test_cost.py, tests/test_algorithms.py,
             tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py.
+            (tests/test_agent_base.py and tests/test_evacuee.py do not import
+            this module: they define their own stub views, which is exactly
+            what the protocol allows.)
             Planned: Phase 2 space-time A*, Phase 3 BeliefWorldView
             (uncertainty/).
 
@@ -141,3 +144,6 @@ CHANGELOG
 2026-10-10  Aridhya  Initial version: WorldView protocol, TrueWorldView.
 2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
                      agents and the scenario builder. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     corrected (tests/test_evacuee.py uses a stub view and does
+                     not import this module). No behaviour change.

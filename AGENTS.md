@@ -45,9 +45,11 @@ All public functions and classes have type hints and docstrings.
 ### c) Reproducible randomness
 All randomness goes through a `numpy.random.Generator` passed in explicitly (seeded). Never use the global
 random state (`random`, `np.random.seed`, `np.random.rand`, ...), so every run is reproducible.
+Enforced by `tests/test_rules.py`.
 
 ### d) No global mutable state
-No module-level mutable state; pass state explicitly.
+No module-level mutable state; pass state explicitly. Enforced by `tests/test_rules.py` (module-level
+lists, dicts and sets; ALL_CAPS constants are exempt).
 
 ### e) Tests
 Every module gets pytest tests in `tests/`. Run the full test suite before every commit.
@@ -74,6 +76,8 @@ Any design decision that affects later phases must be logged in `docs/design_dec
 Details live in the per-file `.txt` docs; do not duplicate them here.
 
 - `RoadGraph` API (nodes, edges, hazard, occupancy, congestion, copy, map loading/saving): see `env/graph.txt`.
+  `copy()` preserves node, edge and neighbour order exactly (DD-023), so a run on a copied graph or a
+  copied `Environment` is the same run as on the original.
 - Use `edge_key(u, v)` for any dictionary keyed by road (reservation tables, belief dictionaries).
   Never use a raw `(u, v)` tuple.
 - Roads are undirected: `(u, v)` and `(v, u)` are the same road; capacity and occupancy are shared by both
@@ -115,8 +119,8 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
 - `RunResult` (field names and their definitions, `to_dict()`) and `MetricsCollector`: see
   `eval/metrics.txt`.
 - Command-line entry point `python -m sim.run` (options, exit codes, the summary) and `main(argv) -> int`,
-  `resolve_map_path`: see `sim/run.txt`. It always passes the map PATH to `build_scenario` (OI-003), so
-  its numbers equal `build_scenario("maps/<name>.json", ...)`. An interactive window opens only with
+  `resolve_map_path`: see `sim/run.txt`. Its numbers equal `build_scenario("maps/<name>.json", ...)`
+  (and `build_scenario` of the loaded graph: OI-003 is resolved). An interactive window opens only with
   `--animate`.
 - Visualisation `draw_frame`, `animate`, `save_gif`, `save_frame_png` over a `StepSnapshot` trace: see
   `viz/animate.txt`. The module never imports pyplot and never calls `show()`; the colour vocabulary is
@@ -125,22 +129,26 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
   (`bfs`, `ucs`, `astar`, `static`), the ten columns and the seed convention (seeds `0 .. N-1`): see
   `eval/quick_compare.txt`. It is the seed of the Phase 2 harness (DD-019); extend it, keep the column
   meanings (DD-020: `replans` excludes the `no_plan` retries; DD-021: do not rank by `peak_congestion`).
-- Sample maps `tiny`, `campus`, `city_grid` and the stress map `city_grid_tight` (3 shelters of capacity
-  30 on the `city_grid` layout, DD-022): see `README.md` and `env/map_generator.txt`.
+- Sample maps `tiny`, `campus`, `city_grid` and the two stress maps on the `city_grid` layout (DD-024):
+  `city_grid_tight` (3 shelters of capacity 35 = 105 places: 100 agents fit, but not in the nearest
+  shelters) and `city_grid_overfull` (3 x 30 = 90 places: 100 agents cannot all fit). See `README.md` and
+  `env/map_generator.txt`.
 
 ## Current status
 
-- Phase 1 (Aridhya): **in progress.**
+- Phase 1 (Aridhya): **complete; handed over in `HANDOFF.md`. Its interfaces are frozen (rule g).**
   - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model, the
     `Environment` (hazard spread, movement and congestion rules), the world-view hook, the cost function
     and BFS/UCS/A* (`search/`), the Agent base class and the evacuee agent (`agents/`), the simulation
     engine and the scenario builder (`sim/`), and the metrics (`eval/metrics`). Everything runs headless:
     `build_scenario(...).run()` returns a `RunResult`. Step 5 added the visualisation (`viz/animate`:
     frames, animation, GIF, PNG), the command-line entry point (`python -m sim.run`), the multi-seed
-    comparison (`python -m eval.quick_compare`) and the `city_grid_tight` stress map. How to run all of
-    it: `README.md`.
-  - Remaining: `HANDOFF.md`. Open before the interface freeze: OI-003 (`RoadGraph.copy()` does not
-    keep neighbour order, so `build_scenario(graph)` and `build_scenario(path)` can differ on ties).
+    comparison (`python -m eval.quick_compare`) and the first stress map. Step 6 fixed OI-003
+    (`RoadGraph.copy()` keeps the neighbour order, DD-023), split the stress map into `city_grid_tight`
+    and `city_grid_overfull` (DD-024), added `--gif-step`, the rules test (`tests/test_rules.py`) and
+    `HANDOFF.md`. How to run all of it: `README.md`.
+  - Still open: OI-002 (shelter admission, for Phase 2) and OI-004 (`save_map` -> `load_map` can change
+    the neighbour order of a hand-written map; documented, not fixed). See `docs/design_decisions.md`.
 - Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
   table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
   and the evaluation harness. The two baselines already exist as settings of the Phase 1 agent

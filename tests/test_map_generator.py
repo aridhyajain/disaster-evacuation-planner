@@ -29,12 +29,26 @@ CITY_GRID_ARGS: dict[str, Any] = dict(
 )
 
 # The exact call that produced maps/city_grid_tight.json: city_grid's layout with shelters of
-# capacity 30, so that 100 agents cannot all fit (3 x 30 = 90).
+# capacity 35, so that 100 agents fit overall (3 x 35 = 105) but not in the nearest shelters.
 CITY_GRID_TIGHT_ARGS: dict[str, Any] = {
     **CITY_GRID_ARGS,
-    "shelter_capacity": 30,
+    "shelter_capacity": 35,
     "name": "city_grid_tight",
 }
+
+# The exact call that produced maps/city_grid_overfull.json: shelters of capacity 30, so that
+# 100 agents can NOT all fit (3 x 30 = 90): the "every shelter fills" edge case.
+CITY_GRID_OVERFULL_ARGS: dict[str, Any] = {
+    **CITY_GRID_ARGS,
+    "shelter_capacity": 30,
+    "name": "city_grid_overfull",
+}
+
+# (file name, generator arguments, capacity of each shelter) of the two stress maps.
+STRESS_MAPS = [
+    ("city_grid_tight", CITY_GRID_TIGHT_ARGS, 35),
+    ("city_grid_overfull", CITY_GRID_OVERFULL_ARGS, 30),
+]
 
 
 def make(seed: int | np.random.Generator, **overrides: Any) -> dict[str, Any]:
@@ -137,27 +151,46 @@ def test_city_grid_json_is_reproducible() -> None:
     assert map_to_dict(generated) == map_to_dict(load_map(MAPS_DIR / "city_grid.json"))
 
 
-def test_city_grid_tight_json_is_reproducible() -> None:
-    generated = generate_grid_map(**CITY_GRID_TIGHT_ARGS)
-    assert map_to_dict(generated) == map_to_dict(load_map(MAPS_DIR / "city_grid_tight.json"))
+@pytest.mark.parametrize("name, args, capacity", STRESS_MAPS)
+def test_stress_map_json_is_reproducible(name: str, args: dict[str, Any], capacity: int) -> None:
+    generated = generate_grid_map(**args)
+    assert map_to_dict(generated) == map_to_dict(load_map(MAPS_DIR / f"{name}.json"))
 
 
-def test_city_grid_tight_loads_and_cannot_hold_100_agents() -> None:
-    g = load_map(MAPS_DIR / "city_grid_tight.json")
+@pytest.mark.parametrize("name, args, capacity", STRESS_MAPS)
+def test_stress_map_loads_with_the_city_grid_layout(
+    name: str, args: dict[str, Any], capacity: int
+) -> None:
+    g = load_map(MAPS_DIR / f"{name}.json")
     g.validate()
-    assert g.name == "city_grid_tight"
+    assert g.name == name
     assert len(g.nodes()) == 100 and len(g.edges()) == 180
     assert len(g.shelters()) == 3
-    assert sum(g.shelter_capacity(s) for s in g.shelters()) == 90
+    assert [g.shelter_capacity(s) for s in g.shelters()] == [capacity] * 3
     assert sorted(g.capacity(u, v) for u, v in g.edges()).count(2) == 10  # bottleneck roads
 
 
-def test_city_grid_tight_differs_from_city_grid_only_in_shelter_capacity() -> None:
-    tight = map_to_dict(load_map(MAPS_DIR / "city_grid_tight.json"))
+@pytest.mark.parametrize("name, args, capacity", STRESS_MAPS)
+def test_stress_map_differs_from_city_grid_only_in_name_and_shelter_capacity(
+    name: str, args: dict[str, Any], capacity: int
+) -> None:
+    stress = map_to_dict(load_map(MAPS_DIR / f"{name}.json"))
     loose = map_to_dict(load_map(MAPS_DIR / "city_grid.json"))
-    assert tight["edges"] == loose["edges"]
+    assert stress["edges"] == loose["edges"]
 
     def without_capacity(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [{k: v for k, v in n.items() if k != "capacity"} for n in nodes]
 
-    assert without_capacity(tight["nodes"]) == without_capacity(loose["nodes"])
+    assert without_capacity(stress["nodes"]) == without_capacity(loose["nodes"])
+
+
+def test_city_grid_tight_holds_100_agents_overall_but_no_two_shelters_do() -> None:
+    g = load_map(MAPS_DIR / "city_grid_tight.json")
+    capacities = [g.shelter_capacity(s) for s in g.shelters()]
+    assert sum(capacities) == 105  # 100 agents fit, with 5 places to spare
+    assert sum(capacities) - min(capacities) < 100  # ... but only if all three shelters are used
+
+
+def test_city_grid_overfull_cannot_hold_100_agents() -> None:
+    g = load_map(MAPS_DIR / "city_grid_overfull.json")
+    assert sum(g.shelter_capacity(s) for s in g.shelters()) == 90  # at least 10 left outside

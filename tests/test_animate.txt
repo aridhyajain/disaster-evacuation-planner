@@ -16,7 +16,8 @@ Run with:  venv/Scripts/python.exe -m pytest tests/test_animate.py
 DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: viz/animate.py, sim/scenario.py, sim/engine.py, agents/base.py,
-            env/graph.py, env/hazard.py; matplotlib; pytest;
+            env/graph.py, env/hazard.py, eval/metrics.py (RunResult, for a
+            type hint); matplotlib; pytest;
             maps/tiny.json, maps/city_grid_tight.json.
 USED BY:    nothing (collected by pytest).
 
@@ -24,6 +25,10 @@ USED BY:    nothing (collected by pytest).
 CLASSES AND FUNCTIONS
 ================================================================================
 Helpers
+  MAPS_DIR, TINY, TIGHT                the maps/ folder and the two maps used
+                                       (TIGHT = city_grid_tight.json; the
+                                       tests need its layout and crowding,
+                                       not a particular shelter capacity)
   recorded(map, n_agents, seed, **kw)  runs a scenario with a trace ->
                                        (graph, trace, result)
   agent_dots(ax)                       the agent scatter collection(s)
@@ -83,3 +88,7 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6 (consistency pass): type hints completed on
+                     recorded(), docstrings on dot_colours and title_numbers.
+                     city_grid_tight now has shelters of capacity 35 (DD-024);
+                     no test here depends on that number.

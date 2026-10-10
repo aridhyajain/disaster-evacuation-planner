@@ -116,17 +116,21 @@ class RouteAgent(Agent):
     def __init__(
         self, agent_id: int, node: str, env: Environment, route: dict[str, Any], log: list[Any]
     ) -> None:
+        """Create the agent with its ``node -> next step`` table and the shared call log."""
         super().__init__(agent_id, node, TrueWorldView(env))
         self.route = route
         self.log = log
 
     def perceive(self, obs: Observation) -> None:
+        """Log the call with the observed time and node."""
         self.log.append(("perceive", self.agent_id, obs.time, obs.node))
 
     def decide(self) -> None:
+        """Log the call."""
         self.log.append(("decide", self.agent_id))
 
     def act(self) -> Action:
+        """Log the call and return the step the table gives for the current node."""
         self.log.append(("act", self.agent_id))
         step = self.route.get(self.node)
         if isinstance(step, Action):

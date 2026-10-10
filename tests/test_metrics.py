@@ -39,23 +39,29 @@ class FreeView:
     """A WorldView in which every road is empty, safe and open."""
 
     def risk(self, u: str, v: str) -> float:
+        """No risk on any road."""
         return 0.0
 
     def congestion(self, u: str, v: str) -> float:
+        """No congestion on any road."""
         return 0.0
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """No road is blocked."""
         return False
 
 
 class DummyAgent(Agent):
     """An agent that does nothing; the tests set its status and counters by hand."""
 
-    def perceive(self, obs: Observation) -> None: ...
+    def perceive(self, obs: Observation) -> None:
+        """Nothing to perceive."""
 
-    def decide(self) -> None: ...
+    def decide(self) -> None:
+        """Nothing to decide."""
 
     def act(self) -> Action:
+        """Always wait."""
         return Wait()
 
 

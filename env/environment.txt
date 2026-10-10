@@ -91,7 +91,7 @@ USED BY:    tests/test_environment.py, search/world_view.py (TrueWorldView),
             tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py.
             Planned: Phase 2 space-time A* (traversal_time), evaluation
-            harness (copy), visualisation.
+            harness (copy).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -186,6 +186,10 @@ copy() -> Environment
   same number of times produces exactly the same hazard evolution. This is how
   every baseline is run on an identical scenario: build and ignite ONE
   environment, then give each method its own env.copy().
+  The copied graph keeps the node, edge and neighbour order of the original
+  (RoadGraph.copy(), env/graph.txt), so the planners break ties the same way on
+  every copy: a run on env.copy() equals the run on env itself (tested in
+  tests/test_scenario.py).
   side effects: none on the original (its Generator is not advanced).
 
 ================================================================================
@@ -245,3 +249,8 @@ CHANGELOG
                      order within a timestep is replaced by the order the
                      simulation engine implements (DD-012); USED BY updated.
                      No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6): copy() now also keeps
+                     the neighbour order, because RoadGraph.copy() does (OI-003
+                     resolved, DD-023); "visualisation" removed from the planned
+                     users (it reads snapshots, not the Environment). No code
+                     change in this file.

@@ -42,7 +42,8 @@ planner it is given and walks it one road at a time.
 DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: agents/base.py (Agent, AgentStatus, Action, Move, Wait,
-            Observation), env/graph.py (RoadGraph, NodeId, InvalidValueError,
+            Observation, and the private helper _is_int for argument
+            checks), env/graph.py (RoadGraph, NodeId, InvalidValueError,
             UnknownNodeError), search/algorithms.py (SearchFunction, astar),
             search/cost.py (CostParams), search/world_view.py (WorldView);
             collections.abc, dataclasses (stdlib).
@@ -197,3 +198,6 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: EvacueeAgent, ReplanRecord.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass):
+                     DEPENDS ON lists the _is_int helper imported from
+                     agents/base.py. No behaviour change.

@@ -182,9 +182,9 @@ def compare(
     """
     if isinstance(n_seeds, bool) or not isinstance(n_seeds, int) or n_seeds < 1:
         raise InvalidValueError(f"n_seeds must be an int >= 1, got {n_seeds!r}")
-    # The PATH goes to build_scenario for every run (a loaded RoadGraph would be copied, and
-    # RoadGraph.copy() does not keep the neighbour order, which changes tie-breaking between
-    # equal-cost routes): the numbers are exactly those of build_scenario("maps/<name>.json").
+    # The path goes to build_scenario for every run, so the numbers are exactly those of
+    # build_scenario("maps/<name>.json") and of the sim.run command line. (A loaded RoadGraph
+    # would give the same runs: RoadGraph.copy() keeps the neighbour order; OI-003, resolved.)
     rows: list[ComparisonRow] = []
     for label, planner, replan in METHODS:
         results = [

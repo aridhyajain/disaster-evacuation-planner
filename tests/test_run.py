@@ -15,6 +15,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import pytest
+from PIL import Image
 
 from env.hazard import HazardParams, HazardType
 from sim.run import MAPS_DIR, available_maps, main, resolve_map_path
@@ -67,6 +68,57 @@ def test_json_png_and_gif_are_written_when_asked(
     assert gif_path.read_bytes()[:4] == b"GIF8"
     expected = build_scenario(REPO_ROOT / "maps" / "tiny.json", 6, 1, max_steps=60).run()
     assert json.loads(json_path.read_text(encoding="utf-8")) == expected.to_dict()
+
+
+def gif_frames(path: Path) -> int:
+    """Number of frames of a GIF file."""
+    with Image.open(path) as image:
+        return int(getattr(image, "n_frames", 1))
+
+
+def test_gif_step_uses_every_nth_frame_and_always_the_last(tmp_path: Path) -> None:
+    tiny = REPO_ROOT / "maps" / "tiny.json"
+    crowd = ["--map", "tiny", "--agents", "40", "--seed", "2", "--max-steps", "60"]
+    assert build_scenario(tiny, 6, 1, max_steps=60).run().steps_run == 4  # SMALL: t = 0 .. 3
+    assert build_scenario(tiny, 40, 2, max_steps=60).run().steps_run == 10  # crowd: t = 0 .. 9
+    every, fourth, huge = (tmp_path / n for n in ("every.gif", "fourth.gif", "huge.gif"))
+    assert main(SMALL + ["--gif", str(every)]) == 0  # default: --gif-step 1
+    assert main(crowd + ["--gif", str(fourth), "--gif-step", "4"]) == 0
+    assert main(SMALL + ["--gif", str(huge), "--gif-step", "1000"]) == 0
+    assert gif_frames(every) == 4  # every timestep
+    assert gif_frames(fourth) == 4  # timesteps 0, 4, 8 and the last one, 9
+    assert gif_frames(huge) == 2  # the first and the last timestep
+
+
+def test_gif_step_is_passed_to_save_gif_and_does_not_change_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import viz.animate
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_save_gif(path: Path, graph: Any, trace: Any, **kwargs: Any) -> Path:
+        calls.append({"path": path, "frames": len(trace), **kwargs})
+        return Path(path)
+
+    monkeypatch.setattr(viz.animate, "save_gif", fake_save_gif)
+    target = tmp_path / "a.gif"
+    assert main(SMALL + ["--gif", str(target)]) == 0
+    plain = capsys.readouterr().out
+    assert main(SMALL + ["--gif", str(target), "--gif-step", "7"]) == 0
+    stepped = capsys.readouterr().out
+    assert [call["frame_step"] for call in calls] == [1, 7]
+    assert calls[0]["frames"] == calls[1]["frames"]  # the whole trace is handed over
+    assert plain == stepped  # the summary (the run itself) is unaffected
+
+
+def test_gif_step_without_gif_is_accepted_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(SMALL + ["--gif-step", "3"]) == 0
+    assert "wrote" not in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_only_the_requested_outputs_are_written(tmp_path: Path) -> None:
@@ -153,6 +205,9 @@ def test_the_map_can_be_a_path(capsys: pytest.CaptureFixture[str]) -> None:
         (["--spread", "nan"], "between 0 and 1"),
         (["--map", "no_such_map"], "map 'no_such_map' not found"),
         (["--gif", "run.png"], "ending in .gif"),
+        (["--gif-step", "0"], "must be an integer >= 1"),
+        (["--gif-step", "-2"], "must be an integer >= 1"),
+        (["--gif-step", "2.5"], "not an integer"),
         (["--png", "frame.gif"], "ending in .png"),
         (["--no-such-option"], "unrecognized arguments"),
     ],
@@ -172,7 +227,7 @@ def test_the_message_for_an_unknown_map_lists_the_available_maps(
 ) -> None:
     assert main(["--map", "atlantis"]) == 2
     err = capsys.readouterr().err
-    for name in ("campus", "city_grid", "city_grid_tight", "tiny"):
+    for name in ("campus", "city_grid", "city_grid_overfull", "city_grid_tight", "tiny"):
         assert name in err
 
 
@@ -223,7 +278,9 @@ def test_resolve_map_path_unknown_raises() -> None:
 
 
 def test_available_maps_lists_the_sample_maps() -> None:
-    assert {"tiny", "campus", "city_grid", "city_grid_tight"} <= set(available_maps())
+    assert {
+        "tiny", "campus", "city_grid", "city_grid_tight", "city_grid_overfull"
+    } <= set(available_maps())
 
 
 # ------------------------------------------------------------------ python -m sim.run

@@ -1,0 +1,182 @@
+FILE:   tests/test_rules.py
+PHASE:  1 (step 6 - consistency pass and handoff; project rules enforcement)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Enforces two project rules of AGENTS.md on every .py file of the repository:
+
+  rule (c)  REPRODUCIBLE RANDOMNESS: no global random state.
+  rule (d)  NO GLOBAL MUTABLE STATE: no module-level mutable containers.
+
+Each file is parsed with the standard-library `ast` module (nothing is
+imported or executed), so comments, strings and docstrings that merely mention
+a forbidden name are not flagged, and a method such as rng.random() or
+rng.choice() on a Generator is not confused with numpy.random.random /
+numpy.random.choice.
+
+When a rule is broken the test fails and its message lists EVERY offender as
+"path:line: explanation", not only the first one.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_rules.py
+
+WHAT IS SCANNED
+  Every .py file under the repository root. Skipped folders (at any depth):
+  venv, .venv, .git, __pycache__, outputs, .pytest_cache. Skipped file:
+  tests/test_rules.py itself (its own test cases are snippets full of the
+  forbidden patterns). The tests/ folder IS scanned: tests must be reproducible
+  too.
+
+RULE (c): WHAT IS REJECTED
+  * the standard-library random module, however it is imported:
+    `import random`, `import random as r`, `from random import ...`, also
+    inside a function;
+  * ANY name of numpy.random other than the three in ALLOWED_NUMPY_RANDOM:
+        default_rng    Generator    SeedSequence
+    It is an allow-list, so numpy.random.seed, rand, randn, randint, random,
+    choice, shuffle, permutation, normal, uniform, get_state, RandomState, ...
+    are all rejected without having to be listed. A use is found through any
+    spelling: np.random.X, numpy.random.X, `import numpy.random as npr` +
+    npr.X, `from numpy import random` + random.X, `from numpy.random import X`.
+    A mere reference counts (f = np.random.rand), not only a call;
+  * a bare reference to the numpy.random module itself (m = np.random);
+  * default_rng() with no argument, or default_rng(None): an unseeded
+    Generator is not reproducible.
+  Allowed: np.random.default_rng(seed), np.random.Generator (type hints,
+  isinstance), np.random.SeedSequence, and every METHOD of a Generator object
+  (rng.random, rng.integers, rng.choice, rng.permutation, ...).
+
+RULE (d): WHAT IS REJECTED
+  A module-level assignment (plain or annotated) of a mutable container to a
+  name that is not a constant:
+    * a list / dict / set literal:           cache = {}      seen = [1, 2]
+    * a list / dict / set comprehension:     table = {k: 0 for k in keys}
+    * a call to one of MUTABLE_FACTORIES:    list(), dict(), set(), bytearray(),
+      defaultdict(), deque(), OrderedDict(), Counter() (bare or dotted name)
+  "Module level" includes the bodies of top-level if / try / with / for /
+  while blocks; function and class bodies are not entered.
+  Exempt names:  __all__, and ALL_CAPS names, with or without leading
+  underscores (MAPS, _TOP_KEYS): by convention those are constants that nobody
+  mutates. A lowercase PRIVATE name is NOT exempt: `_cache = {}` is exactly the
+  hidden module state rule (d) forbids.
+
+KNOWN_EXCEPTIONS (accepted offences, each with its reason)
+  tests/test_environment.py   numpy.random.RandomState
+  tests/test_hazard.py        numpy.random.RandomState
+      Both are NEGATIVE tests: they build a legacy RandomState only to check
+      that Environment / HazardModel REJECT it (InvalidValueError). No number
+      is ever drawn from it. The exception is per (file, name), and
+      test_known_exceptions_are_still_needed fails as soon as an entry no
+      longer matches anything, so the list cannot go stale.
+  There are no exceptions for rule (d).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: ast, os, collections.abc, dataclasses, pathlib (stdlib); pytest.
+            No project module is imported; the project files are read as text.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants
+  REPO_ROOT (Path), SKIPPED_DIRS (frozenset[str]), SKIPPED_FILES
+  (frozenset[str], paths relative to the root with forward slashes),
+  ALLOWED_NUMPY_RANDOM (frozenset[str]), MUTABLE_FACTORIES (frozenset[str]),
+  KNOWN_EXCEPTIONS (tuple of (file, offending name, reason)).
+
+--- class Offence   (frozen dataclass) ---------------------------------------------
+Offence(path: str, line: int, name: str, message: str)
+  path     file relative to the repository root, forward slashes
+  line     1-based line number
+  name     what was found: "random", "numpy.random.seed",
+           "numpy.random.default_rng()", "numpy.random", or the variable name
+           of a mutable container
+  message  the explanation
+  str(offence) is "path:line: message".
+
+--- project_python_files(root: Path = REPO_ROOT) -> list[Path] ----------------------
+Every .py file under root in a sorted walk, without SKIPPED_DIRS and
+SKIPPED_FILES. Unlike tests/test_docs_exist.py it also returns empty
+__init__.py files.
+  side effects: reads the directory tree.
+
+--- randomness_offences(source: str, path: str = "<source>") -> list[Offence] -------
+The rule (c) offences of one source text, sorted by line.
+  inputs:  source - Python source code; path - the name put into the offences
+  raises:  SyntaxError if source is not valid Python
+  side effects: none.
+  Imports are collected from the whole file first, so a use that stands before
+  a late import (or inside a function) is resolved as well.
+
+--- mutable_global_offences(source: str, path: str = "<source>") -> list[Offence] ---
+The rule (d) offences of one source text, in statement order.
+  inputs / raises / side effects: as randomness_offences.
+  `a = b = []` reports both names; `c, d = {}, 1` reports c.
+
+Private helpers: _dotted (dotted name of an expression), _RandomnessVisitor
+(the ast.NodeVisitor behind randomness_offences), _is_constant_name,
+_mutable_kind, _module_level_statements, _scan (runs a checker over every
+project file), _is_known_exception.
+
+Tests - the project
+  test_the_scan_covers_the_project_and_skips_the_right_folders
+      the walk finds the package modules, the empty packages and the tests,
+      and neither this file nor anything in a skipped folder
+  test_no_global_random_state_anywhere_in_the_project          rule (c)
+  test_known_exceptions_are_still_needed                       no stale entry
+  test_no_module_level_mutable_containers_in_the_project       rule (d)
+
+Tests - the checkers themselves (inline snippets)
+  test_randomness_checker_flags          31 forbidden snippets, one offence each
+  test_randomness_checker_accepts        16 allowed snippets (Generator methods,
+                                         comments, strings, look-alike names)
+  test_randomness_checker_reports_every_offence_in_line_order
+  test_mutable_global_checker_flags      19 forbidden snippets
+  test_mutable_global_checker_accepts    16 allowed snippets (constants, tuples,
+                                         frozenset, MappingProxyType, locals,
+                                         class attributes)
+  test_mutable_global_checker_reports_every_offence
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_rules.py -v
+
+from tests.test_rules import mutable_global_offences, randomness_offences
+print(randomness_offences("import numpy as np\nnp.random.seed(0)\n", "x.py"))
+print(mutable_global_offences("cache = {}\n", "x.py"))
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Static and name-based. It does not follow values: getattr(np.random, "seed"),
+  importlib, exec, or `r = np.random.default_rng; r()` pass unnoticed.
+- Other sources of non-determinism are not checked: time, os.urandom, uuid,
+  secrets, hash randomisation of str in set iteration, thread timing.
+- "Seeded" is only checked syntactically: default_rng() and default_rng(None)
+  are flagged, default_rng(some_variable_that_is_None) is not.
+- A numpy.random name outside the allow-list that is harmless (for example a
+  BitGenerator class such as PCG64) is rejected too. Add it to
+  ALLOWED_NUMPY_RANDOM deliberately if it is ever needed.
+- Rule (d) looks at module level only. A mutable CLASS attribute
+  (`class C: items = []`) is shared state as well and is not flagged; nor is a
+  mutable default argument, nor a module-level object of a user-defined mutable
+  class.
+- ALL_CAPS names are trusted to be constants. An ALL_CAPS list or dict IS still
+  mutable; the rule relies on nobody mutating it. The test files use eight of
+  them as parameter tables (SAMPLE_MAPS, INVALID_MAPS, CITY_GRID_ARGS, ...);
+  the package code has none (it uses tuples, frozensets and MappingProxyType).
+- Unpacking is only followed when both sides are tuples / lists of the same
+  length (`a, b = [], {}`); `a, b = make_two_lists()` is not flagged.
+- A file with a syntax error makes the scan raise SyntaxError (the test errors
+  rather than reporting an offence).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version (Phase 1 step 6): randomness_offences,
+                     mutable_global_offences, the project-wide tests and the
+                     self-tests of the two checkers.

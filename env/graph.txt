@@ -46,20 +46,22 @@ nearest shelter, methodology section 3) admissible and consistent.
 ================================================================================
 DEPENDS ON / USED BY
 ================================================================================
-DEPENDS ON: networkx (third party); json, math, enum, numbers, pathlib (stdlib).
-            No other project file.
-USED BY:    env/map_generator.py, env/hazard.py, env/environment.py,
-            tests/test_graph.py, tests/test_map_generator.py,
-            tests/test_hazard.py, tests/test_environment.py,
+DEPENDS ON: networkx (third party); copy, json, math, enum, numbers, pathlib,
+            typing (stdlib). No other project file.
+USED BY:    every other module of the project:
+            env/map_generator.py, env/hazard.py, env/environment.py,
             search/world_view.py, search/cost.py, search/algorithms.py,
-            tests/test_world_view.py, tests/test_cost.py,
-            tests/test_algorithms.py, agents/base.py, agents/evacuee.py,
-            sim/engine.py, sim/scenario.py, eval/metrics.py and their tests
-            (tests/test_agent_base.py, test_evacuee.py, test_engine.py,
-            test_scenario.py, test_metrics.py).
+            agents/base.py, agents/evacuee.py, sim/engine.py, sim/scenario.py,
+            sim/run.py, eval/metrics.py, eval/quick_compare.py,
+            viz/animate.py,
+            and the tests: tests/test_graph.py, test_map_generator.py,
+            test_hazard.py, test_environment.py, test_world_view.py,
+            test_cost.py, test_algorithms.py, test_agent_base.py,
+            test_evacuee.py, test_engine.py, test_scenario.py,
+            test_metrics.py, test_animate.py, test_quick_compare.py.
             Agents use the graph for static topology and road lengths only
-            (agents/evacuee.txt); the engine and the metrics read the true
-            hazard and occupancy.
+            (agents/evacuee.txt); the engine, the metrics and the visualiser
+            read the true hazard and occupancy.
 NOTE:       search/ uses only topology and geometry from the graph (neighbors,
             length, euclidean, shelters, has_node). Hazard, occupancy and
             congestion reach the planners through a WorldView
@@ -200,7 +202,14 @@ nodes() -> list[NodeId]
   All node ids in insertion order (a new list each call).
 
 edges() -> list[EdgeKey]
-  Canonical key of every road, in insertion order (a new list each call).
+  Canonical key of every road (a new list each call), in a fixed,
+  deterministic order: the roads are grouped by their first endpoint in
+  nodes() order, and each group is in that node's neighbors() order (this is
+  how networkx lists the edges of an undirected graph). For a map written by
+  save_map or built by generate_grid_map that IS the order in which the roads
+  were added; for a hand-written map file it need not be (it is not for
+  maps/tiny.json and maps/campus.json). Code that needs an order that does not
+  depend on how the map was built sorts the keys (the hazard model does).
 
 has_node(node: NodeId) -> bool
 has_edge(u: NodeId, v: NodeId) -> bool
@@ -208,7 +217,9 @@ has_edge(u: NodeId, v: NodeId) -> bool
 
 neighbors(node: NodeId) -> list[NodeId]
   Nodes joined to node by a road, in the order the roads were added
-  (deterministic for a given map file).
+  (deterministic for a given map file: the order of its "edges" list). The
+  searches break ties between equal-cost routes by this order, so it is part
+  of what defines a scenario; copy() keeps it exactly.
 
 node_type(node: NodeId) -> NodeType
 position(node: NodeId) -> tuple[float, float]
@@ -260,17 +271,32 @@ copy() -> RoadGraph
   Independent deep copy (nodes, edges, hazard, occupancy, name). Changing the
   copy never changes the original and vice versa. Use it to run every baseline
   on an identical scenario.
+  ORDER IS PRESERVED EXACTLY: nodes(), edges(), shelters(), exits() and
+  neighbors(n) for every node n return the same lists, in the same order, on
+  the copy as on the original - and on a copy of a copy. The searches break
+  ties between equal-cost routes by neighbour order, so a run on a copy is the
+  SAME run as on the original: build_scenario(path), build_scenario(graph) and
+  build_scenario(graph.copy()) give equal RunResults (tested for all sample
+  maps in tests/test_graph.py and on campus in tests/test_scenario.py).
+  Implementation: copy.deepcopy of the internal networkx graph. (Until step 6
+  it used networkx.Graph.copy(), which re-inserts the roads in edges() order
+  and so reordered the neighbours of some nodes: OI-003, resolved by DD-023.)
+  side effects: none on the original.
 
 --- Map functions --------------------------------------------------------------
 load_map(path: str | Path) -> RoadGraph
   Reads and validates a JSON map file (UTF-8).
   raises:  MapFormatError (see "Validation on load"); FileNotFoundError /
-           OSError if the file cannot be read.
+           OSError if the file cannot be read; UnicodeDecodeError if it is not
+           UTF-8.
   side effects: reads a file.
 
 save_map(graph: RoadGraph, path: str | Path) -> None
   Writes graph as a JSON map file (UTF-8), overwriting any existing file.
   Saves the CURRENT hazard of each edge, not occupancy. Does not validate.
+  The roads are written in edges() order (see LIMITATIONS: for a graph loaded
+  from a hand-written map this is not the order of the original file).
+  raises:  OSError if the file cannot be written.
   side effects: writes a file.
 
 map_from_dict(data: dict, source: str = "<dict>") -> RoadGraph
@@ -314,15 +340,24 @@ LIMITATIONS / KNOWN ISSUES
   same value when the goals are all shelters and tighter when some are closed.
 - Coordinates are planar; latitude/longitude would need projecting first.
 - validate() is not re-run automatically after add_node / add_edge.
-- copy() does NOT preserve the order of neighbors(): the copy lists a node's
-  neighbours in the order in which networkx re-inserts the edges, which differs
-  from the original for some nodes (13 of 30 on maps/campus.json). Everything
-  that depends on neighbour order - in practice the tie-break between equal-cost
-  routes in bfs / ucs / astar - can therefore give a different, equally good
-  route on a copy. build_scenario(path) and build_scenario(graph) (which copies
-  the graph) can differ for the same seed. Open item OI-003 in
-  docs/design_decisions.md; sim/run.py and eval/quick_compare.py pass the map
-  PATH to avoid it.
+- save_map -> load_map does NOT always preserve the order of neighbors()
+  (open item OI-004 in docs/design_decisions.md). save_map writes the roads in
+  edges() order; loading that file re-inserts them in that order, which lists
+  the neighbours of some nodes differently from the graph that was saved
+  whenever the original roads were not added in edges() order: 1 of 8 nodes on
+  maps/tiny.json, 13 of 30 on maps/campus.json. The grid maps (city_grid and
+  its two variants) and every map that has been through save_map once are
+  unaffected, and the map CONTENT (nodes, roads, attributes; map_to_dict) always
+  survives the round trip. Consequence: do not rewrite tiny.json or
+  campus.json with save_map and expect identical runs - equal-cost ties could
+  break differently. copy() has no such problem.
+- copy() relies on copy.deepcopy reproducing the adjacency dictionaries of
+  networkx.Graph in order. That holds for networkx 3.x and is pinned by the
+  order tests in tests/test_graph.py, which would fail if a networkx release
+  changed it.
+- save_map writes text with the platform's line endings (CRLF on Windows), so
+  the same map saved on two systems can differ byte for byte; load_map reads
+  both.
 
 ================================================================================
 CHANGELOG
@@ -347,3 +382,17 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 5): LIMITATIONS notes that
                      copy() does not preserve neighbour order (OI-003). No
                      behaviour change.
+2026-10-10  Aridhya  Phase 1 step 6, BEHAVIOUR CHANGE (fixes OI-003, DD-023):
+                     copy() now preserves node order, edge order and every
+                     node's neighbour order exactly (copy.deepcopy of the
+                     internal graph instead of networkx.Graph.copy()), so a
+                     run on a copy equals the run on the original. The
+                     LIMITATIONS entry about copy() is removed. Documentation
+                     corrected: edges() is in networkx edge order, which is the
+                     insertion order only for maps written by save_map or the
+                     generator (the docstring and this file said "insertion
+                     order"); DEPENDS ON lists copy and typing; USED BY lists
+                     sim/run.py, eval/quick_compare.py, viz/animate.py and
+                     their tests; load_map / save_map raises completed. New
+                     LIMITATIONS: save_map -> load_map can change neighbour
+                     order for hand-written maps (OI-004); line endings.

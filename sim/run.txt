@@ -12,20 +12,23 @@ GIF, or opens an interactive animation window.
     venv/Scripts/python.exe -m sim.run --map campus --agents 50 --seed 1
     venv/Scripts/python.exe -m sim.run --map city_grid_tight --agents 100 \
         --seed 7 --gif outputs/run.gif
+    venv/Scripts/python.exe -m sim.run --map city_grid --agents 100 --seed 6 \
+        --gif outputs/long.gif --gif-step 5
 
 An interactive window opens ONLY with --animate. Everything else is headless.
 
 The run is exactly build_scenario("maps/<name>.json", ...).run(): same seed,
-same numbers (tested). The map is passed to build_scenario as a PATH on
-purpose: a loaded RoadGraph is COPIED, and RoadGraph.copy() does not keep the
-neighbour order, which changes the tie-breaking between equal-cost routes (see
-OI-003 in docs/design_decisions.md).
+same numbers (tested). The map is passed to build_scenario as a path; since
+step 6 a loaded RoadGraph would give the identical run, because
+RoadGraph.copy() keeps the neighbour order (OI-003 in
+docs/design_decisions.md, resolved).
 
 ================================================================================
 OPTIONS
 ================================================================================
 --map NAME|PATH     a name in maps/ without .json (tiny, campus, city_grid,
-                    city_grid_tight) or a path to a map file. Default campus.
+                    city_grid_tight, city_grid_overfull) or a path to a map
+                    file. Default campus.
                     A bare name is looked up in the repository's maps/ folder,
                     whatever the current directory is.
 --agents N          number of evacuees, int >= 0. Default 50.
@@ -43,6 +46,14 @@ OPTIONS
 --static            static-route baseline: replan=False.
 --animate           open an interactive window (needs a display).
 --gif PATH          write an animated GIF (name must end in .gif).
+--gif-step N        with --gif: use every Nth timestep as a frame, int >= 1.
+                    Default 1 (every timestep). The first and the LAST
+                    timestep are always in the GIF, so a run of T timesteps
+                    gives ceil((T - 1) / N) + 1 frames (T frames for N = 1; 2
+                    frames for any N >= T - 1). It is passed to save_gif as
+                    frame_step (viz/animate.txt). It changes neither the run,
+                    nor the summary, nor --png / --json / --animate, and is
+                    ignored without --gif.
 --png PATH          write the FINAL frame as PNG (name must end in .png).
 --json PATH         write RunResult.to_dict() as JSON (indent 2).
 -h, --help
@@ -84,11 +95,13 @@ DEPENDS ON / USED BY
 DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError, RoadGraph),
             env/hazard.py (HazardParams, HazardType), eval/metrics.py
             (RunResult), sim/engine.py (StepSnapshot), sim/scenario.py
-            (PLANNERS, build_scenario); viz/animate.py (imported only when a
-            picture is requested); matplotlib.pyplot (imported only for
-            --animate); argparse, dataclasses, json, pathlib, sys (stdlib).
+            (PLANNERS, build_scenario); viz/animate.py (save_frame_png,
+            save_gif, animate, FIGURE_SIZE; imported only when a picture is
+            requested); matplotlib.pyplot (imported only for --animate);
+            argparse, collections.abc, dataclasses, json, pathlib, sys
+            (stdlib).
 USED BY:    eval/quick_compare.py (resolve_map_path, int_at_least,
-            map_argument), tests/test_run.py, tests/test_quick_compare.py.
+            map_argument), tests/test_run.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -118,9 +131,23 @@ Sorted names of maps/*.json without the suffix.
                     n_ignitions, replan, max_steps) -> str ------------------------
 The text block that main() prints.
 
---- int_at_least(minimum) / unit_float / output_path(suffix) / map_argument ------
-argparse type= helpers (public so that eval/quick_compare.py shares them). They
-raise argparse.ArgumentTypeError with the message shown to the user.
+--- argparse type= helpers --------------------------------------------------------
+Public so that eval/quick_compare.py shares them. Each returns (or is) a
+function str -> value that raises argparse.ArgumentTypeError with the message
+shown to the user.
+int_at_least(minimum: int) -> Callable[[str], int]
+  parser for an integer >= minimum ("'x' is not an integer", "must be an
+  integer >= N, got V")
+unit_float(text: str) -> float
+  a number in [0, 1]; nan is rejected
+output_path(suffix: str) -> Callable[[str], Path]
+  parser for a file name ending in suffix (".gif", ".png"; case-insensitive)
+map_argument(text: str) -> Path
+  resolve_map_path(text), with FileNotFoundError turned into
+  ArgumentTypeError
+
+Private helper: _show_interactive(graph, trace) creates the pyplot figure for
+--animate, runs animate() in it and blocks in plt.show().
 
 ================================================================================
 EXAMPLE USAGE
@@ -145,10 +172,18 @@ LIMITATIONS / KNOWN ISSUES
 - The summary prints the hazard parameters actually used, but the map's own
   initial hazards (a "hazard" key on a road in the map file) are not listed.
 - GIFs of runs that last the whole of max-steps (300 frames) take about a
-  minute and a half.
+  minute and a half; use --gif-step (for example 5) to thin them out.
+- No option for the GIF's frame rate or resolution (save_gif's fps and dpi keep
+  their defaults); call viz.animate.save_gif directly for those.
 
 ================================================================================
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: main, build_parser, resolve_map_path,
                      available_maps, format_summary, argument helpers.
+2026-10-10  Aridhya  Phase 1 step 6: new option --gif-step N (every Nth timestep
+                     as a GIF frame, default 1, passed to save_gif as
+                     frame_step). Documentation: OI-003 is resolved (path and
+                     graph give the same run); city_grid_overfull in the list
+                     of maps; the argparse helpers documented one by one;
+                     DEPENDS ON / USED BY corrected.

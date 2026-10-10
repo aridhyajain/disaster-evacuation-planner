@@ -94,3 +94,6 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6 (consistency pass, rule b): one-line
+                     docstrings added to the helper functions and stub-class
+                     methods that had none. No test changed.

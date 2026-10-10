@@ -64,11 +64,15 @@ DEPENDS ON: agents/base.py (AgentStatus), env/graph.py (InvalidValueError,
             NodeId, NodeType, RoadGraph), sim/engine.py (AgentSnapshot,
             StepSnapshot); matplotlib and Pillow (third party, the GIF writer);
             math, collections.abc, pathlib (stdlib).
-USED BY:    sim/run.py (--png, --gif, --animate), tests/test_animate.py.
+USED BY:    sim/run.py (--png, --gif with --gif-step, --animate),
+            tests/test_animate.py, tests/test_run.py.
 
 ================================================================================
 CLASSES AND FUNCTIONS
 ================================================================================
+Type aliases:  Point = tuple[float, float]             an (x, y) position
+               Colour = tuple[float, float, float]    an RGB colour, each in [0, 1]
+
 Constants (all immutable)
   COLOUR_MOVING "tab:blue", COLOUR_WAITING "tab:orange", COLOUR_STRANDED
   "tab:red", COLOUR_ROAD grey (0.70, 0.70, 0.70), COLOUR_HAZARD_LOW orange
@@ -128,20 +132,38 @@ always included). Not shown and not saved here.
 --- save_gif(path, graph, trace, *, fps: int = 5, dpi: int = 70,
               frame_step: int = 1) -> Path -------------------------------------
 Renders the animation with matplotlib's PillowWriter and returns the path.
-  inputs:  path    str or Path ending in .gif; missing parent folders are
-                   created
-           fps     int >= 1
-           dpi     int >= 1; 9.5 x 7.5 in at 70 dpi = 665 x 525 pixels
-  raises:  InvalidValueError for a bad suffix, fps/dpi, frame_step or trace
+  inputs:  path        str or Path ending in .gif; missing parent folders are
+                       created
+           graph       RoadGraph of the run
+           trace       sequence of StepSnapshot, at least one
+           fps         int >= 1, frames per second
+           dpi         int >= 1; 9.5 x 7.5 in at 70 dpi = 665 x 525 pixels
+           frame_step  int >= 1: every frame_step-th snapshot becomes a frame;
+                       the first and the last snapshot are always used. This
+                       is --gif-step of sim/run.py.
+  output:  the path, as a Path
+  raises:  InvalidValueError for a bad suffix, fps / dpi, frame_step, graph or
+           trace (wrong type or empty)
   side effects: writes the file (overwrites). Takes roughly 0.3 s per frame
   (a 300-frame run: about 90 s); use frame_step to thin out long runs.
 
 --- save_frame_png(path, graph, trace, frame_index: int = -1, *,
                     dpi: int = 100) -> Path ---------------------------------
 Draws trace[frame_index] and saves it as a PNG (-1 = the final frame).
+  inputs:  path         str or Path ending in .png
+           graph, trace as for save_gif
+           frame_index  int in [-len(trace), len(trace) - 1]; negative counts
+                        from the end
+           dpi          int >= 1
+  output:  the path, as a Path
   raises:  InvalidValueError for a bad suffix (.png), an out-of-range
-           frame_index, a bad dpi or an empty trace
+           frame_index, a bad dpi, a wrong graph or an empty trace
   side effects: writes the file (overwrites); creates missing parent folders.
+
+Private helpers (not part of the interface): _new_figure (headless Figure with
+an Agg canvas), _check_graph, _check_trace, _frame_indices (0, step, 2*step,
+... plus the last index), _spread_agents (the spiral for agents on one spot),
+_legend_handles.
 
 ================================================================================
 EXAMPLE USAGE
@@ -179,3 +201,9 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: draw_frame, animate, save_gif,
                      save_frame_png, hazard_colour, road_width, agent_position.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): the
+                     type aliases Point and Colour, every input of save_gif and
+                     save_frame_png (frame_step is what sim/run.py --gif-step
+                     passes) and the private helpers are listed; USED BY lists
+                     tests/test_run.py. Code: docstrings added to two private
+                     helpers; no behaviour change.

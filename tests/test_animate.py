@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 
@@ -17,6 +18,7 @@ from matplotlib.colors import to_rgba
 from agents.base import AgentStatus
 from env.graph import InvalidValueError, RoadGraph, load_map
 from env.hazard import HazardType
+from eval.metrics import RunResult
 from sim.engine import AgentSnapshot, StepSnapshot
 from sim.scenario import build_scenario
 from viz.animate import (
@@ -40,7 +42,9 @@ TINY = MAPS_DIR / "tiny.json"
 TIGHT = MAPS_DIR / "city_grid_tight.json"
 
 
-def recorded(map_path: Path = TINY, n_agents: int = 8, seed: int = 1, **kw):
+def recorded(
+    map_path: Path = TINY, n_agents: int = 8, seed: int = 1, **kw: Any
+) -> tuple[RoadGraph, list[StepSnapshot], RunResult]:
     """Run a scenario with a trace; returns (graph, trace, result)."""
     sim = build_scenario(map_path, n_agents, seed, **kw)
     result = sim.run(record_trace=True)
@@ -53,6 +57,7 @@ def agent_dots(ax: Axes) -> list[PathCollection]:
 
 
 def dot_colours(ax: Axes) -> list[tuple[float, ...]]:
+    """The RGBA face colour of every agent dot on ``ax``."""
     return [tuple(rgba) for c in agent_dots(ax) for rgba in c.get_facecolors()]
 
 
@@ -65,6 +70,7 @@ def mark_rendered(animation: FuncAnimation) -> None:
 
 
 def title_numbers(ax: Axes) -> str:
+    """The left-aligned title of ``ax`` (timestep and agent counts)."""
     return ax.get_title(loc="left")
 
 

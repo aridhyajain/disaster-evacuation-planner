@@ -28,6 +28,7 @@ LABELS = ["bfs", "ucs", "astar", "static"]
 
 @pytest.fixture(scope="module")
 def tiny_rows() -> list[ComparisonRow]:
+    """The comparison on tiny with 6 agents and seeds 0 .. 2, computed once per module."""
     return compare(TINY, 6, 3)
 
 

@@ -37,18 +37,22 @@ class StubView:
         risks: dict[tuple[str, str], Any] | None = None,
         congestions: dict[tuple[str, str], Any] | None = None,
     ) -> None:
+        """Default risk and congestion, with optional per-road overrides."""
         self._risk = risk
         self._congestion = congestion
         self._risks = {edge_key(*road): value for road, value in (risks or {}).items()}
         self._congestions = {edge_key(*road): value for road, value in (congestions or {}).items()}
 
     def risk(self, u: str, v: str) -> Any:
+        """The override of the road if there is one, else the default risk."""
         return self._risks.get(edge_key(u, v), self._risk)
 
     def congestion(self, u: str, v: str) -> Any:
+        """The override of the road if there is one, else the default congestion."""
         return self._congestions.get(edge_key(u, v), self._congestion)
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """No road is blocked."""
         return False
 
 
@@ -66,6 +70,7 @@ def small_graph() -> RoadGraph:
 
 
 def make_env(graph: RoadGraph) -> Environment:
+    """A FIRE environment on ``graph`` with a Generator seeded with 0."""
     return Environment(graph, HazardModel(FIRE), np.random.default_rng(0))
 
 

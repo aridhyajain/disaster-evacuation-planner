@@ -55,15 +55,18 @@ DEPENDS ON / USED BY
 DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, InvalidValueError);
             numpy (third party); math, enum, dataclasses, numbers,
             collections.abc, typing (stdlib).
-USED BY:    env/environment.py, tests/test_hazard.py,
-            tests/test_environment.py, tests/test_world_view.py,
-            tests/test_cost.py, tests/test_algorithms.py, sim/scenario.py
-            (presets, ignite, ignite_random), tests/test_engine.py,
-            tests/test_metrics.py, tests/test_scenario.py.
-            Planners see the hazard level and the blocked state through
-            search/world_view.py (TrueWorldView), which goes through the
-            Environment.
-            Planned: responder agent (clear), visualisation.
+USED BY:    env/environment.py, sim/scenario.py (presets, ignite,
+            ignite_random), sim/run.py and eval/quick_compare.py (HazardType,
+            HazardParams for the command-line options),
+            tests/test_hazard.py, tests/test_environment.py,
+            tests/test_world_view.py, tests/test_cost.py,
+            tests/test_algorithms.py, tests/test_engine.py,
+            tests/test_metrics.py, tests/test_scenario.py, tests/test_run.py,
+            tests/test_animate.py, tests/test_quick_compare.py.
+            Planners do not import this module: they see the hazard level and
+            the blocked state through a WorldView (search/world_view.txt),
+            whose TrueWorldView goes through the Environment.
+            Planned: Phase 3 responder agent (clear).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -172,7 +175,7 @@ ignite_random(graph: RoadGraph, n: int, rng: numpy.random.Generator)
            rng.choice call without replacement).
 
 clear(graph: RoadGraph, u: NodeId, v: NodeId) -> None
-  Sets the hazard of road u - v to 0.0 (for Phase 2 responder agents). The
+  Sets the hazard of road u - v to 0.0 (for Phase 3 responder agents). The
   only way hazard decreases. The road may re-ignite from hazardous neighbours
   in a later step.
 
@@ -217,7 +220,7 @@ LIMITATIONS / KNOWN ISSUES
 - At most one ring per timestep, even with spread_prob = 1.
 - Hazard never recedes by itself (no burn-out, no draining). Only clear()
   lowers it, and a cleared road can re-ignite on the very next step.
-- The presets were tuned on the three sample maps with the default speed. A
+- The presets were tuned on tiny, campus and city_grid with the default speed. A
   small map (tiny, 10 roads) is fully hazardous in about 20 timesteps whatever
   the seed. Re-tune (Phase 3 varies the spread rate) if speed or map scale
   changes a lot.
@@ -239,3 +242,8 @@ CHANGELOG
                      behaviour change.
 2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
                      scenario builder and the new tests. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     lists sim/run.py, eval/quick_compare.py and their tests;
+                     clear() is for the Phase 3 responder agent (it said
+                     Phase 2); the visualiser is no longer "planned" (it does
+                     not import this module). No behaviour change.

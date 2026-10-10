@@ -134,7 +134,8 @@ def build_scenario(
 
     Args:
         map_path_or_graph: A JSON map file, or a ``RoadGraph`` (which is COPIED, so the
-            caller's graph is never changed).
+            caller's graph is never changed). Both give the same run: the copy keeps the
+            neighbour order of the original.
         n_agents: Number of evacuees (ids 0 .. n-1), spawned by ``spawn_agents``.
         seed: Int >= 0; split into the hazard Generator and the agent Generator.
         hazard_type: Selects the ``HazardParams`` preset when ``hazard_params`` is ``None``.
@@ -171,7 +172,7 @@ def build_scenario(
     env_rng, agent_rng = scenario_rngs(seed)
     config = SimConfig(max_steps=max_steps, cutoff=cutoff, seed=int(seed), planner=planner)
 
-    env =Environment(graph, HazardModel(hazard_params), env_rng, speed)
+    env = Environment(graph, HazardModel(hazard_params), env_rng, speed)
     if ignition_edges is not None:
         env.hazard_model.ignite(graph, ignition_edges)
     else:

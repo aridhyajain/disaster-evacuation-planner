@@ -2,6 +2,7 @@
 
     python -m sim.run --map campus --agents 50 --seed 1 --planner astar
     python -m sim.run --map city_grid_tight --agents 100 --seed 4 --gif outputs/run.gif
+    python -m sim.run --map city_grid --agents 100 --seed 6 --gif outputs/long.gif --gif-step 5
     python -m sim.run --map tiny --agents 10 --animate
 
 It builds a scenario with ``sim.scenario.build_scenario``, runs it, prints a readable summary
@@ -148,6 +149,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="open an interactive animation window after the run")
     parser.add_argument("--gif", type=output_path(".gif"), default=None, metavar="PATH",
                         help="write an animated GIF of the run")
+    parser.add_argument("--gif-step", type=int_at_least(1), default=1, metavar="N",
+                        help="with --gif: use every Nth timestep as a frame; the last timestep "
+                        "is always included (default 1 = every timestep)")
     parser.add_argument("--png", type=output_path(".png"), default=None, metavar="PATH",
                         help="write the final frame as a PNG")
     parser.add_argument("--json", type=Path, default=None, metavar="PATH",
@@ -244,9 +248,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     hazard_params = dataclasses.replace(HazardParams.for_type(hazard_type), **overrides)
 
     try:
-        # Pass the PATH, not a loaded graph: build_scenario copies a RoadGraph, and RoadGraph.copy()
-        # does not keep the neighbour order, which changes how equal-cost routes are tied. With
-        # the path, this command gives exactly the numbers of build_scenario("maps/<name>.json").
+        # The map goes to build_scenario as a path. A loaded RoadGraph would give exactly the
+        # same run: RoadGraph.copy() keeps the neighbour order (OI-003, resolved).
         sim = build_scenario(
             args.map,
             args.agents,
@@ -285,7 +288,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.png is not None:
                 print(f"wrote {save_frame_png(args.png, sim.env.graph, trace)}")
             if args.gif is not None:
-                print(f"wrote {save_gif(args.gif, sim.env.graph, trace)}")
+                written = save_gif(args.gif, sim.env.graph, trace, frame_step=args.gif_step)
+                print(f"wrote {written}")
             if args.animate:
                 _show_interactive(sim.env.graph, trace)
     except (OSError, InvalidValueError) as error:

@@ -223,6 +223,44 @@ def test_map_can_be_a_path_a_string_or_a_graph() -> None:
     assert all(graph.occupancy(*road) == 0 for road in graph.edges())
 
 
+@pytest.mark.parametrize("planner", ["bfs", "ucs", "astar"])
+@pytest.mark.parametrize("seed", [0, 1, 2, 3, 4, 5])
+def test_path_graph_and_copied_graph_give_identical_results(planner: str, seed: int) -> None:
+    # OI-003: RoadGraph.copy() keeps the neighbour order, so the tie-break between equal-cost
+    # routes is the same however the scenario is built. (campus, 30 agents, seed 3 was the case
+    # that differed in mean_congestion before the fix.)
+    graph = load_map(CAMPUS)
+    untouched = map_to_dict(graph)
+    from_path = build_scenario(CAMPUS, 30, seed, planner=planner).run()
+    from_graph = build_scenario(graph, 30, seed, planner=planner).run()
+    from_copy = build_scenario(graph.copy(), 30, seed, planner=planner).run()
+    from_copy_of_copy = build_scenario(graph.copy().copy(), 30, seed, planner=planner).run()
+    assert from_path == from_graph == from_copy == from_copy_of_copy
+    assert from_path.to_dict() == from_graph.to_dict() == from_copy.to_dict()
+    assert map_to_dict(graph) == untouched
+
+
+def test_path_and_graph_scenarios_have_identical_traces() -> None:
+    graph = load_map(CAMPUS)
+    by_path = build_scenario(CAMPUS, 80, 3, n_ignitions=3)
+    by_graph = build_scenario(graph.copy(), 80, 3, n_ignitions=3)
+    assert by_path.run(record_trace=True) == by_graph.run(record_trace=True)
+    assert by_path.trace == by_graph.trace
+
+
+def test_environment_copies_give_identical_runs() -> None:
+    # The Phase 2 harness may prepare ONE environment and copy it for every method.
+    sim = build_scenario(CAMPUS, 30, 3)
+    expected = sim.run()
+    env = Environment(load_map(CAMPUS), HazardModel(FIRE), scenario_rngs(3)[0])
+    env.hazard_model.ignite_random(env.graph, 1, env.rng)
+    results = []
+    for clone in (env.copy(), env.copy().copy()):
+        agents = spawn_agents(clone, 30, scenario_rngs(3)[1])
+        results.append(Simulation(clone, agents, SimConfig(seed=3, planner="astar")).run())
+    assert results[0] == results[1] == expected
+
+
 def test_explicit_ignition_edges_make_no_random_draw() -> None:
     sim = build_scenario(TINY, 3, 8, ignition_edges=[("a", "b"), ("shelter", "f")], n_ignitions=5)
     ignited = {key for key, level in hazard_state(sim.env).items() if level > 0}

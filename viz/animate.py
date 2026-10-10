@@ -93,11 +93,13 @@ def _new_figure() -> Figure:
 
 
 def _check_graph(graph: object) -> None:
+    """Raise ``InvalidValueError`` unless ``graph`` is a ``RoadGraph``."""
     if not isinstance(graph, RoadGraph):
         raise InvalidValueError(f"graph must be a RoadGraph, got {graph!r}")
 
 
 def _check_trace(trace: object) -> None:
+    """Raise ``InvalidValueError`` unless ``trace`` is a non-empty sequence of ``StepSnapshot``."""
     if isinstance(trace, (str, bytes)) or not isinstance(trace, Sequence):
         raise InvalidValueError(f"trace must be a sequence of StepSnapshot, got {trace!r}")
     if len(trace) == 0:

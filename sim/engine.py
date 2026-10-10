@@ -91,8 +91,9 @@ class StepSummary:
         time: The clock of the timestep (its value during phases 1 to 4).
         arrived: Ids of the agents that reached a shelter in phase 1, ascending.
         entered: Ids of the agents that entered a road in phase 3, in acting order.
-        waiting: Ids of the AT_NODE agents that did not get onto a road in phase 3 (road
-            full or blocked), in acting order.
+        waiting: Ids of the AT_NODE agents that did not get onto a road in phase 3 (their
+            Move was refused because the road was full or blocked, or they returned Wait), in
+            acting order.
         stranded: Ids of the agents that are STRANDED after phase 2, ascending.
         hazard_report: The ``StepReport`` of phase 5 (its ``time`` is ``time + 1``).
     """

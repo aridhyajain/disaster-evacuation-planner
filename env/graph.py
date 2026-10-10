@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+from copy import deepcopy
 from enum import Enum
 from numbers import Integral, Real
 from pathlib import Path
@@ -265,7 +266,13 @@ class RoadGraph:
         return list(self._g.nodes)
 
     def edges(self) -> list[EdgeKey]:
-        """Canonical key (see ``edge_key``) of every road, in insertion order."""
+        """Canonical key (see ``edge_key``) of every road, in a fixed, deterministic order.
+
+        The roads are grouped by their first endpoint in ``nodes()`` order, and each group is
+        in that node's ``neighbors`` order. For a map written by ``save_map`` or built by the
+        grid generator this is the order in which the roads were added; for a hand-written
+        map file it need not be.
+        """
         return [edge_key(u, v) for u, v in self._g.edges]
 
     def has_node(self, node: NodeId) -> bool:
@@ -385,11 +392,20 @@ class RoadGraph:
     # ------------------------------------------------------------------ copying
 
     def copy(self) -> RoadGraph:
-        """Independent deep copy: changing the copy never affects this graph, or vice versa."""
+        """Independent deep copy that keeps every order of this graph exactly.
+
+        ``nodes()``, ``edges()``, ``shelters()``, ``exits()`` and ``neighbors(n)`` for every
+        node return the same lists, in the same order, on the copy as on the original (and on
+        a copy of a copy). The searches break ties between equal-cost routes by neighbour
+        order, so a run on a copy is the same run as on the original. Hazard and occupancy
+        are copied too. Changing the copy never affects this graph, or vice versa.
+        """
         clone = RoadGraph(self._name)
-        # nx.Graph.copy() gives every node and edge a fresh attribute dict; the values are
-        # all immutable (float, int, NodeType), so nothing is shared.
-        clone._g = self._g.copy()
+        # deepcopy, NOT nx.Graph.copy(): the latter re-inserts the roads in edges() order,
+        # which lists some nodes' neighbours in a different order (OI-003). deepcopy copies
+        # the adjacency dictionaries as they are; the attribute values are all immutable
+        # (float, int, NodeType), so nothing is shared.
+        clone._g = deepcopy(self._g)
         clone._shelters = list(self._shelters)
         clone._exits = list(self._exits)
         return clone

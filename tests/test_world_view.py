@@ -51,12 +51,15 @@ class FixedView:
     """A WorldView that is not derived from anything: it only has the three methods."""
 
     def risk(self, u: str, v: str) -> float:
+        """A fixed risk of 0.25 on every road."""
         return 0.25
 
     def congestion(self, u: str, v: str) -> float:
+        """A fixed congestion of 0.5 on every road."""
         return 0.5
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """No road is blocked."""
         return False
 
 
@@ -64,6 +67,7 @@ class RiskOnly:
     """Not a WorldView: congestion and is_blocked are missing."""
 
     def risk(self, u: str, v: str) -> float:
+        """No risk on any road."""
         return 0.0
 
 

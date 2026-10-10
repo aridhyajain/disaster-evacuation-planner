@@ -103,7 +103,8 @@ DEPENDS ON: agents/base.py (Agent, AgentStatus, Move, Wait, Observation),
 USED BY:    sim/scenario.py, tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py.
             viz/animate.py (StepSnapshot, AgentSnapshot; draws the trace),
-            sim/run.py (via build_scenario), tests/test_animate.py.
+            sim/run.py (StepSnapshot; the Simulation itself comes from
+            build_scenario), tests/test_animate.py.
             Planned: Phase 2 evaluation harness.
 
 ================================================================================
@@ -273,3 +274,7 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated (the
                      visualiser draws StepSnapshot traces). No behaviour
                      change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): the
+                     docstring of StepSummary.waiting now also names the agents
+                     that returned Wait (as this file already did); USED BY
+                     says what sim/run.py imports. No behaviour change.

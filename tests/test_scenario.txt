@@ -58,6 +58,17 @@ Tests - build_scenario
   test_settings_reach_the_agents_and_the_config
   test_map_can_be_a_path_a_string_or_a_graph   a RoadGraph is copied, never
                                             changed
+  test_path_graph_and_copied_graph_give_identical_results
+      OI-003: on campus with 30 agents, for seeds 0 .. 5 and bfs / ucs / astar
+      (18 cases), build_scenario(path), build_scenario(graph),
+      build_scenario(graph.copy()) and build_scenario(graph.copy().copy())
+      give equal RunResults (and equal to_dict()); the caller's graph is
+      unchanged. 17 of the 18 cases FAIL with the old RoadGraph.copy().
+  test_path_and_graph_scenarios_have_identical_traces
+      campus, 80 agents, 3 ignitions: the full StepSnapshot traces are equal.
+  test_environment_copies_give_identical_runs
+      one prepared Environment, copied (and copied again) for each run: the
+      results equal build_scenario(path) - the pattern of the Phase 2 harness.
   test_explicit_ignition_edges_make_no_random_draw
   test_random_ignitions                     0, 1, 3 roads
   test_hazard_type_and_hazard_params        preset, and explicit params win
@@ -111,3 +122,6 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6: three tests for OI-003 - a path, a loaded
+                     graph, a copied graph and a copied Environment all give
+                     identical RunResults (and traces) on campus.

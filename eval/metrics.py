@@ -36,8 +36,8 @@ class RunResult:
         peak_congestion: Max over roads and timesteps of ``min(1, occupancy / capacity)``.
         mean_congestion: Mean of the same quantity over the road-timesteps that had at least
             one agent on the road (0.0 if there were none).
-        total_wait_steps: Agent-timesteps spent waiting at a node because a road was full or
-            blocked.
+        total_wait_steps: Agent-timesteps in which an AT_NODE agent did not get onto a road
+            (its Move was refused because the road was full or blocked, or it returned Wait).
         max_waiting_agents: Largest number of agents waiting in the same timestep.
         shelter_loads: Shelter id -> number of agents that arrived there (every shelter of
             the map is listed).
@@ -168,8 +168,8 @@ class MetricsCollector:
         """Record one timestep: road congestion (read from the graph now) and waiting agents.
 
         Args:
-            waiting: Ids of the agents that waited at a node in this timestep because a road
-                was full or blocked.
+            waiting: Ids of the agents with a wait step in this timestep (AT_NODE agents that
+                did not get onto a road: Move refused, or they returned Wait).
         """
         graph = self._graph
         for u, v in self._edges:

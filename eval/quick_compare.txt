@@ -59,8 +59,8 @@ DEPENDS ON / USED BY
 DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError), env/hazard.py
             (HazardType), eval/metrics.py (RunResult), sim/run.py
             (int_at_least, map_argument, resolve_map_path), sim/scenario.py
-            (build_scenario); numpy (third party); argparse, dataclasses,
-            pathlib, sys (stdlib).
+            (build_scenario); numpy (third party); argparse, collections.abc,
+            dataclasses, pathlib, sys (stdlib).
 USED BY:    tests/test_quick_compare.py. Planned: the Phase 2 harness.
 
 ================================================================================
@@ -95,26 +95,34 @@ Runs METHODS x seeds 0..n_seeds-1 and aggregates.
   raises:  InvalidValueError (n_seeds, or anything build_scenario rejects),
            MapFormatError, FileNotFoundError
   side effects: reads the map file for every run; no output.
-  The map PATH is handed to build_scenario for every run (not a loaded graph),
-  so the numbers equal build_scenario("maps/<name>.json", ...).run() and the
-  CLI of sim/run.py (see OI-003).
+  The map path is handed to build_scenario for every run, so the numbers
+  equal build_scenario("maps/<name>.json", ...).run() and the CLI of
+  sim/run.py. (Since step 6 a loaded or copied RoadGraph gives the same runs:
+  OI-003 is resolved.)
 
---- run_one(map_path, n_agents, seed, planner, replan, *, hazard_type, n_ignitions,
-             max_steps, cutoff) -> RunResult ------------------------------------
+--- run_one(map_path, n_agents: int, seed: int, planner: str, replan: bool, *,
+             hazard_type=FIRE, n_ignitions: int = 1, max_steps: int = 300,
+             cutoff: int | None = None) -> RunResult ------------------------
 One headless run (a thin build_scenario(...).run()).
+  raises:  whatever build_scenario raises (InvalidValueError, MapFormatError,
+           FileNotFoundError).
 
 --- split_replans(result: RunResult) -> tuple[int, int] ----------------------------
 (replans, no_plan_retries): total_replan_events minus the "no_plan" count, and
 the "no_plan" count.
 
---- format_table(rows) -> str -----------------------------------------------------
-The text table and legend.
+--- format_table(rows: Sequence[ComparisonRow]) -> str ----------------------------
+The text table and legend. Means of 1000 or more are printed without decimals.
 
---- main(argv=None) -> int; build_parser() ----------------------------------------
+--- main(argv: Sequence[str] | None = None) -> int ---------------------------------
+--- build_parser() -> argparse.ArgumentParser ----------------------------------------
 Command line: --map NAME|PATH (default campus), --agents N (default 50),
---seeds N (default 20), --hazard fire|flood|earthquake, --ignitions K,
---max-steps N, --cutoff N. Returns 0, or 2 for bad arguments (argparse's
-message on stderr, nothing run).
+--seeds N (default 20), --hazard fire|flood|earthquake (default fire),
+--ignitions K (default 1), --max-steps N (default 300), --cutoff N (default:
+max-steps). main returns 0, or 2 for bad arguments (argparse's message on
+stderr, nothing run) and for a value or map that build_scenario rejects
+("error: ..." on stderr). It prints one header line, an empty line and the
+table.
 
 ================================================================================
 EXAMPLE USAGE
@@ -131,7 +139,9 @@ LIMITATIONS / KNOWN ISSUES
 ================================================================================
 - Only the Phase 1 methods; no coordinated planner, no shelter admission (all
   shelters accept everybody, so cap_viol only counts how far the loads exceed
-  capacity).
+  capacity). For the same reason city_grid, city_grid_tight and
+  city_grid_overfull give IDENTICAL rows except for the cap_viol column: the
+  three maps differ only in shelter capacity (DD-024).
 - Only means and sample standard deviations; no confidence intervals, no paired
   tests. The distributions are skewed (a few seeds strand many agents), so the
   std can exceed the mean; look at the per-seed values for those columns.
@@ -147,3 +157,9 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: compare, run_one, split_replans,
                      format_table, main; METHODS, COLUMNS, Stat, ComparisonRow.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6): OI-003 is resolved (a
+                     path and a loaded graph give the same runs); signatures of
+                     run_one, format_table, main and build_parser written out
+                     with their defaults; DEPENDS ON lists collections.abc; note
+                     that the three city_grid maps differ only in cap_viol.
+                     Code: one comment updated, no behaviour change.

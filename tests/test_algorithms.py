@@ -49,6 +49,7 @@ class StubView:
         congestions: dict[tuple[str, str], Any] | None = None,
         blocked: Iterable[tuple[str, str]] = (),
     ) -> None:
+        """Default risk and congestion, per-road overrides and the blocked roads."""
         self._risk = risk
         self._congestion = congestion
         self._risks = {edge_key(*road): value for road, value in (risks or {}).items()}
@@ -56,12 +57,15 @@ class StubView:
         self._blocked = {edge_key(*road) for road in blocked}
 
     def risk(self, u: str, v: str) -> Any:
+        """The override of the road if there is one, else the default risk."""
         return self._risks.get(edge_key(u, v), self._risk)
 
     def congestion(self, u: str, v: str) -> Any:
+        """The override of the road if there is one, else the default congestion."""
         return self._congestions.get(edge_key(u, v), self._congestion)
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """True for the roads given as ``blocked``."""
         return edge_key(u, v) in self._blocked
 
 
@@ -69,15 +73,19 @@ class NoPeekGraph(RoadGraph):
     """RoadGraph that fails the test if anything reads its dynamic state."""
 
     def hazard(self, u: str, v: str) -> float:
+        """Reading the hazard from the graph fails the test."""
         raise AssertionError("search code read hazard from the graph")
 
     def occupancy(self, u: str, v: str) -> int:
+        """Reading the occupancy from the graph fails the test."""
         raise AssertionError("search code read occupancy from the graph")
 
     def congestion(self, u: str, v: str) -> float:
+        """Reading the congestion from the graph fails the test."""
         raise AssertionError("search code read congestion from the graph")
 
     def capacity(self, u: str, v: str) -> int:
+        """Reading the capacity from the graph fails the test."""
         raise AssertionError("search code read capacity from the graph")
 
 
@@ -145,6 +153,7 @@ def diamond(first: str) -> RoadGraph:
 
 
 def make_env(graph: RoadGraph, seed: int = 0) -> Environment:
+    """A FIRE environment on ``graph`` whose Generator is seeded with ``seed``."""
     return Environment(graph, HazardModel(FIRE), np.random.default_rng(seed))
 
 
@@ -509,9 +518,11 @@ class Case:
 
     @property
     def goal_nodes(self) -> tuple[str, ...]:
+        """The goals of the case as nodes: all shelters when ``goals`` is None."""
         return tuple(self.env.graph.shelters()) if self.goals is None else self.goals
 
     def run(self, search: Any) -> SearchResult:
+        """Run ``search`` on the case with a ``TrueWorldView`` of its environment."""
         return search(self.env.graph, self.start, self.goals, TrueWorldView(self.env), self.params)
 
 
@@ -559,11 +570,13 @@ def random_case(seed: int) -> Case:
 
 @pytest.fixture(scope="module")
 def cases() -> list[Case]:
+    """The ``RANDOM_CASES`` random cases, built once per module."""
     return [random_case(seed) for seed in range(RANDOM_CASES)]
 
 
 @pytest.fixture(scope="module")
 def results(cases: list[Case]) -> list[dict[str, SearchResult]]:
+    """For every case, the ``SearchResult`` of each algorithm by function name."""
     return [{search.__name__: case.run(search) for search in ALGORITHMS} for case in cases]
 
 

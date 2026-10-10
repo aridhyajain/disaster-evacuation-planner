@@ -47,9 +47,11 @@ mean_congestion              mean of min(1, occupancy / capacity) over the
                              map); 0.0 if no agent was ever on a road
                              Both congestion numbers are sampled in phase 4,
                              after the agents of the timestep have moved.
-total_wait_steps             agent-timesteps spent waiting at a node because a
-                             road was full or blocked (a "wait step",
-                             sim/engine.txt). STRANDED agents are not waiting.
+total_wait_steps             number of WAIT STEPS (sim/engine.txt): agent-
+                             timesteps in which an AT_NODE agent did not get
+                             onto a road, because its Move was refused (road
+                             full or blocked) or because it returned Wait.
+                             STRANDED agents are not waiting.
 max_waiting_agents           the largest number of agents with a wait step in
                              one timestep
 shelter_loads                {shelter id: number of agents that arrived there}
@@ -87,11 +89,13 @@ DEPENDS ON / USED BY
 DEPENDS ON: agents/base.py (Agent, AgentStatus), env/graph.py (RoadGraph,
             NodeId, InvalidValueError); dataclasses, collections.abc, typing
             (stdlib).
-USED BY:    sim/engine.py, tests/test_metrics.py, tests/test_engine.py,
-            tests/test_scenario.py.
+USED BY:    sim/engine.py (feeds the collector, returns the RunResult),
             sim/run.py (prints and writes a RunResult), eval/quick_compare.py
-            (aggregates RunResults over seeds), tests/test_run.py,
-            tests/test_quick_compare.py.
+            (aggregates RunResults over seeds), tests/test_metrics.py,
+            tests/test_scenario.py, tests/test_animate.py.
+            tests/test_engine.py, tests/test_run.py and
+            tests/test_quick_compare.py check RunResults too, but get them
+            from the engine and do not import this module.
             Planned: Phase 2 evaluation harness (tables over many
             RunResults).
 
@@ -191,3 +195,9 @@ CHANGELOG
                      behaviour change. See DD-020 / DD-021 for how the
                      comparison script treats total_replan_events and
                      peak_congestion.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     corrected (which tests import this module); the definition
+                     of total_wait_steps spells out that an agent that returned
+                     Wait counts, as sim/engine.txt defines a wait step (the
+                     docstrings in metrics.py say the same now). No behaviour
+                     change.

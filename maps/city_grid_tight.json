@@ -10,7 +10,7 @@
     {"id": "r0c6", "x": 6.0, "y": 0.0, "type": "exit"},
     {"id": "r0c7", "x": 7.0, "y": 0.0, "type": "intersection"},
     {"id": "r0c8", "x": 8.0, "y": 0.0, "type": "intersection"},
-    {"id": "r0c9", "x": 9.0, "y": 0.0, "type": "shelter", "capacity": 30},
+    {"id": "r0c9", "x": 9.0, "y": 0.0, "type": "shelter", "capacity": 35},
     {"id": "r1c0", "x": 0.0, "y": 1.0, "type": "intersection"},
     {"id": "r1c1", "x": 1.0, "y": 1.0, "type": "intersection"},
     {"id": "r1c2", "x": 2.0, "y": 1.0, "type": "intersection"},
@@ -91,7 +91,7 @@
     {"id": "r8c7", "x": 7.0, "y": 8.0, "type": "intersection"},
     {"id": "r8c8", "x": 8.0, "y": 8.0, "type": "intersection"},
     {"id": "r8c9", "x": 9.0, "y": 8.0, "type": "intersection"},
-    {"id": "r9c0", "x": 0.0, "y": 9.0, "type": "shelter", "capacity": 30},
+    {"id": "r9c0", "x": 0.0, "y": 9.0, "type": "shelter", "capacity": 35},
     {"id": "r9c1", "x": 1.0, "y": 9.0, "type": "intersection"},
     {"id": "r9c2", "x": 2.0, "y": 9.0, "type": "intersection"},
     {"id": "r9c3", "x": 3.0, "y": 9.0, "type": "exit"},
@@ -100,7 +100,7 @@
     {"id": "r9c6", "x": 6.0, "y": 9.0, "type": "intersection"},
     {"id": "r9c7", "x": 7.0, "y": 9.0, "type": "intersection"},
     {"id": "r9c8", "x": 8.0, "y": 9.0, "type": "intersection"},
-    {"id": "r9c9", "x": 9.0, "y": 9.0, "type": "shelter", "capacity": 30}
+    {"id": "r9c9", "x": 9.0, "y": 9.0, "type": "shelter", "capacity": 35}
   ],
   "edges": [
     {"u": "r0c0", "v": "r0c1", "length": 1.0, "capacity": 10, "hazard": 0.0},

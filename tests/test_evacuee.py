@@ -24,18 +24,23 @@ class StubView:
     """A WorldView the test controls: a set of blocked roads, no risk, no congestion."""
 
     def __init__(self, blocked: tuple[tuple[str, str], ...] = ()) -> None:
+        """Start with the given roads blocked."""
         self.blocked: set[EdgeKey] = {edge_key(u, v) for u, v in blocked}
 
     def block(self, u: str, v: str) -> None:
+        """Block road ``u - v`` from now on."""
         self.blocked.add(edge_key(u, v))
 
     def risk(self, u: str, v: str) -> float:
+        """No risk on any road."""
         return 0.0
 
     def congestion(self, u: str, v: str) -> float:
+        """No congestion on any road."""
         return 0.0
 
     def is_blocked(self, u: str, v: str) -> bool:
+        """True for the roads the test has blocked."""
         return edge_key(u, v) in self.blocked
 
 
@@ -43,12 +48,15 @@ class NoPeekGraph(RoadGraph):
     """A RoadGraph that fails the test if dynamic state is read from it."""
 
     def hazard(self, u: str, v: str) -> float:
+        """Reading the hazard from the graph fails the test."""
         raise AssertionError("the agent read hazard from the graph")
 
     def occupancy(self, u: str, v: str) -> int:
+        """Reading the occupancy from the graph fails the test."""
         raise AssertionError("the agent read occupancy from the graph")
 
     def congestion(self, u: str, v: str) -> float:
+        """Reading the congestion from the graph fails the test."""
         raise AssertionError("the agent read congestion from the graph")
 
 
@@ -72,6 +80,7 @@ class CountingPlanner:
     """astar that records the start node of every call."""
 
     def __init__(self) -> None:
+        """Start with an empty list of calls."""
         self.calls: list[str] = []
 
     def __call__(self, graph: Any, start: Any, goals: Any, view: Any, params: Any) -> SearchResult:

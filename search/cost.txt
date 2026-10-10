@@ -140,3 +140,6 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
                      evacuee agent and the scenario builder. No behaviour
                      change.
+2026-10-10  Aridhya  Phase 1 step 6 consistency pass: checked against the code
+                     (signatures, defaults, raises, DEPENDS ON / USED BY); no
+                     change needed.

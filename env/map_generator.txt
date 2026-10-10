@@ -6,8 +6,9 @@ AUTHOR: Aridhya
 PURPOSE
 ================================================================================
 Generates rectangular grid road maps from a seed. It produced
-maps/city_grid.json and is meant for creating maps of different sizes for the
-Phase 3 experiments (methodology section 8: "varying map size").
+maps/city_grid.json and its two stress variants, maps/city_grid_tight.json and
+maps/city_grid_overfull.json, and is meant for creating maps of different sizes
+for the Phase 3 experiments (methodology section 8: "varying map size").
 
 The same arguments, including the seed, always give exactly the same map.
 
@@ -87,13 +88,25 @@ Result for that call: shelters at r0c9, r9c0, r9c9; exits at r0c2, r0c6, r8c1,
 r9c3; 180 roads of length 1.0, ten of them with capacity 2 and the rest 10.
 tests/test_map_generator.py checks that the file still matches this call.
 
-# The exact call that produced maps/city_grid_tight.json (Phase 1, step 5): the same layout
-# as city_grid (same seed, so the same shelters, exits and bottleneck roads), but every
-# shelter holds 30 instead of 60, so 100 agents CANNOT all fit (3 x 30 = 90).
+THE TWO STRESS MAPS (DD-024). Both have the layout of city_grid (same seed, so
+the same shelters, exits and bottleneck roads); only the shelter capacity and
+the name differ. The roads and all non-shelter nodes are identical in the three
+files (tested).
+
+# maps/city_grid_tight.json (Phase 1, step 6): every shelter holds 35, so 100
+# agents FIT OVERALL (3 x 35 = 105) but not in the shelters nearest to them.
 tight = generate_grid_map(10, 10, 3, 42, exits=4, spacing=1.0, road_capacity=10,
                           low_capacity_roads=10, low_capacity=2,
-                          shelter_capacity=30, name="city_grid_tight")
+                          shelter_capacity=35, name="city_grid_tight")
 save_map(tight, "maps/city_grid_tight.json")
+
+# maps/city_grid_overfull.json: every shelter holds 30, so 100 agents can NOT
+# all fit (3 x 30 = 90): the "every shelter fills" edge case. (Until step 6
+# this map was called city_grid_tight.)
+overfull = generate_grid_map(10, 10, 3, 42, exits=4, spacing=1.0, road_capacity=10,
+                             low_capacity_roads=10, low_capacity=2,
+                             shelter_capacity=30, name="city_grid_overfull")
+save_map(overfull, "maps/city_grid_overfull.json")
 
 ================================================================================
 LIMITATIONS / KNOWN ISSUES
@@ -105,7 +118,8 @@ LIMITATIONS / KNOWN ISSUES
   steered towards (or away from) shelters, so some seeds give more interesting
   bottlenecks than others.
 - Changing the order of the random draws would change every generated map and
-  break the city_grid.json reproducibility test, so treat that order as fixed.
+  break the reproducibility tests of city_grid.json and its two variants, so
+  treat that order as fixed.
 - Reproducibility across numpy versions relies on numpy keeping the
   default_rng (PCG64) permutation stream stable.
 
@@ -123,3 +137,8 @@ CHANGELOG
                      maps/city_grid_tight.json added to EXAMPLE USAGE. The
                      shelter_capacity parameter already existed; no behaviour
                      change and the existing maps are unchanged.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, DD-024): the map with
+                     shelters of capacity 30 is now maps/city_grid_overfull.json;
+                     maps/city_grid_tight.json is a NEW map with shelters of
+                     capacity 35 (105 places for 100 agents). Both calls are in
+                     EXAMPLE USAGE. No code change.

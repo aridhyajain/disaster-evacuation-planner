@@ -15,14 +15,19 @@ Run with:  venv/Scripts/python.exe -m pytest tests/test_run.py
 ================================================================================
 DEPENDS ON / USED BY
 ================================================================================
-DEPENDS ON: sim/run.py, sim/scenario.py, env/hazard.py; matplotlib; pytest;
-            maps/tiny.json, maps/campus.json, maps/city_grid.json.
+DEPENDS ON: sim/run.py, sim/scenario.py, env/hazard.py, viz/animate.py
+            (save_gif is replaced by a recorder in one test); matplotlib;
+            Pillow (PIL.Image, to count the frames of a GIF); pytest;
+            maps/tiny.json, maps/campus.json, maps/city_grid.json (and the
+            names of all five sample maps).
 USED BY:    nothing (collected by pytest).
 
 ================================================================================
 CLASSES AND FUNCTIONS
 ================================================================================
-Constant:  SMALL = tiny map, 6 agents, seed 1, max 60 steps.
+Constants: SMALL = tiny map, 6 agents, seed 1, max 60 steps (4 timesteps).
+           REPO_ROOT = the repository root.
+Helper:    gif_frames(path: Path) -> int   number of frames of a GIF file.
 
 Tests - running and printing
   test_main_runs_on_tiny_and_prints_the_key_metrics   exit 0, every key line
@@ -32,6 +37,14 @@ Tests - running and printing
 Tests - outputs
   test_json_png_and_gif_are_written_when_asked   exist, non-empty, signatures,
                                                  JSON == RunResult.to_dict()
+  test_gif_step_uses_every_nth_frame_and_always_the_last
+      frame counts read back from the files: default = one frame per timestep
+      (4); --gif-step 4 on a 10-timestep run = timesteps 0, 4, 8 and the last
+      one, 9 (4 frames); --gif-step 1000 = first and last (2 frames)
+  test_gif_step_is_passed_to_save_gif_and_does_not_change_the_run
+      save_gif receives frame_step=1 by default and 7 with --gif-step 7, and
+      the whole trace both times; the printed summary is identical
+  test_gif_step_without_gif_is_accepted_and_writes_nothing
   test_only_the_requested_outputs_are_written
   test_no_window_without_animate                 plt.show must not be called
   test_animate_opens_the_window                  show called once, one figure
@@ -44,7 +57,9 @@ Tests - options
   test_the_map_can_be_a_path
 
 Tests - errors (exit code 2 unless noted; nothing run, usage on stderr)
-  test_bad_arguments_are_rejected_with_a_clear_message   14 parametrised cases
+  test_bad_arguments_are_rejected_with_a_clear_message   17 parametrised cases
+                                                 (three of them --gif-step 0,
+                                                 -2 and 2.5)
   test_the_message_for_an_unknown_map_lists_the_available_maps
   test_a_value_the_scenario_rejects_is_reported_not_raised   --ignitions 999
   test_an_unwritable_output_gives_exit_code_1                exit 1
@@ -68,6 +83,9 @@ LIMITATIONS / KNOWN ISSUES
 ================================================================================
 - The interactive window is never actually shown; only the call to plt.show and
   the creation of one pyplot figure are checked.
+- The GIF tests render real GIFs (about 3 s in total); the frame count relies on
+  every frame being different (the title shows the timestep), because Pillow
+  merges identical consecutive frames.
 - The subprocess test needs the venv's interpreter to be sys.executable (it is,
   when pytest is run with venv/Scripts/python.exe -m pytest).
 
@@ -75,3 +93,7 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 6: three tests for --gif-step (frame counts in
+                     the written GIFs, the value reaches save_gif, harmless
+                     without --gif) and three bad-value cases; the map-name
+                     tests include city_grid_overfull.

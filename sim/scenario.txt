@@ -48,8 +48,7 @@ DEPENDS ON: agents/evacuee.py (EvacueeAgent), env/environment.py
             numpy (third party); collections.abc, pathlib, types, typing
             (stdlib).
 USED BY:    sim/run.py (command-line entry point), eval/quick_compare.py,
-            tests/test_scenario.py, tests/test_run.py,
-            tests/test_quick_compare.py, tests/test_animate.py.
+            tests/test_scenario.py, tests/test_run.py, tests/test_animate.py.
             Planned: Phase 2 evaluation harness (spawn_agents,
             scenario_rngs).
 
@@ -101,7 +100,9 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
                    speed: float | None = None) -> Simulation --------------------
   inputs:  map_path_or_graph  path of a JSON map (str or Path), or a RoadGraph.
                               A RoadGraph is COPIED: the caller's graph is
-                              never changed by the scenario.
+                              never changed by the scenario. Path and graph
+                              give the SAME run: the copy keeps the neighbour
+                              order (see below).
            n_agents           int >= 0
            seed               int >= 0
            hazard_type        picks the HazardParams preset (env/hazard.txt);
@@ -166,12 +167,14 @@ LIMITATIONS / KNOWN ISSUES
 - ignition_edges always ignites at the hazard model's ignition_level; for
   another level call sim.env.hazard_model.ignite(...) before the run.
 - A map with only shelter nodes cannot have agents.
-- A RoadGraph argument is COPIED, and RoadGraph.copy() does not keep the
-  neighbour order (env/graph.txt, OI-003), so build_scenario(graph, ...) can
-  break ties between equal-cost routes differently from build_scenario(path,
-  ...) with the same seed. Both are deterministic and equally valid; compare
-  runs only within one of the two ways. sim/run.py and eval/quick_compare.py
-  always pass the path.
+- (Resolved in step 6, OI-003.) build_scenario(path, ...),
+  build_scenario(load_map(path), ...) and build_scenario(graph.copy(), ...)
+  give equal RunResults and equal traces for the same seed, because
+  RoadGraph.copy() keeps the neighbour order that decides ties between
+  equal-cost routes. Tested on campus for seeds 0 .. 5 and all three planners.
+  The one way to get a different (equally valid) tie-breaking is to rewrite a
+  hand-written map file with save_map and load THAT file: see OI-004 and
+  env/graph.txt.
 
 ================================================================================
 CHANGELOG
@@ -181,3 +184,9 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated; the
                      copy / neighbour-order limitation (OI-003) added. No
                      behaviour change.
+2026-10-10  Aridhya  Phase 1 step 6: the copy / neighbour-order limitation is
+                     gone (RoadGraph.copy() keeps the order, OI-003 resolved by
+                     DD-023): a path, a loaded graph and a copied graph now give
+                     identical runs. USED BY corrected (tests/test_quick_compare
+                     does not import this module). Code: whitespace fix and one
+                     docstring sentence only; no behaviour change in this file.

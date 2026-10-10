@@ -46,10 +46,11 @@ DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: env/graph.py (InvalidValueError, NodeId), search/world_view.py
             (WorldView); abc, dataclasses, enum, numbers (stdlib).
-USED BY:    agents/evacuee.py, sim/engine.py, eval/metrics.py,
+USED BY:    agents/evacuee.py (also the private helper _is_int),
+            sim/engine.py, eval/metrics.py, viz/animate.py (AgentStatus),
             tests/test_agent_base.py, tests/test_evacuee.py,
             tests/test_engine.py, tests/test_metrics.py,
-            tests/test_scenario.py.
+            tests/test_scenario.py, tests/test_animate.py.
             Planned: Phase 2 shelter / coordinated agents, Phase 3 responder
             agents.
 
@@ -174,3 +175,6 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: AgentStatus, Observation, Action, Wait,
                      Move, Agent.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6, consistency pass): USED BY
+                     lists viz/animate.py and tests/test_animate.py. No
+                     behaviour change.

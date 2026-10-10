@@ -45,6 +45,9 @@ RULES THAT HOLD FOR ALL THREE
      priority with an insertion counter (first queued, first out), so the heap
      never compares node ids. BFS uses a FIFO queue. The same inputs always
      give the same path and the same nodes_expanded; there is no randomness.
+     RoadGraph.copy() keeps the neighbour order, so a search on a copy of a
+     graph returns exactly the path it returns on the original (OI-003,
+     resolved in step 6).
   6. The searches are pure: they change neither the graph nor the environment
      and draw no random numbers.
 
@@ -223,3 +226,7 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
                      evacuee agent and the scenario builder. No behaviour
                      change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 6): rule 5 notes that a
+                     copied graph gives the same tie-breaking, now that
+                     RoadGraph.copy() keeps the neighbour order. No behaviour
+                     change in this file.

@@ -70,7 +70,8 @@ each API are in the per-file `.txt` docs.
   `Environment.copy()` capture the whole hazard state.
 - **Affects:** Phase 1: the risk-provider hook will initially return the true hazard level; planners
   must treat blocked roads as impassable. Phase 2: the replanning trigger ("edge on the committed path
-  blocked above threshold") uses `block_threshold`; the responder agent uses `clear`. Phase 3: the
+  blocked above threshold") uses `block_threshold`; the responder agent uses `clear`. (Correction,
+  step 6: the responder agent belongs to Phase 3, see the phase table in `README.md`.) Phase 3: the
   Bayesian network's `HazardType -> HazardSpread -> RoadBlocked(e)` nodes should mirror these dynamics
   (spread probability per hazard type, blocked = level >= threshold); "hazard spread rate" in the
   experiments is `spread_prob`.
@@ -447,7 +448,8 @@ each API are in the per-file `.txt` docs.
 - **Affects:** Phase 2: extend `METHODS` / `COLUMNS` / `ComparisonRow` (or move them to
   `eval/harness.py`), keep the seed convention (seeds `0 .. N-1`, one scenario per method and seed)
   and keep passing the map path or an identical prepared environment (OI-003). Phase 3: the full
-  experiments add parameter sweeps on top of the same rows.
+  experiments add parameter sweeps on top of the same rows. (Note, step 6: OI-003 is resolved by
+  DD-023; a path, a loaded graph and a copied environment now give identical runs.)
 - **See:** `eval/quick_compare.txt`, `sim/run.txt`.
 
 ### DD-020 — The comparison counts replans without the `no_plan` retries
@@ -495,6 +497,10 @@ each API are in the per-file `.txt` docs.
 ### DD-022 — `city_grid_tight`: Phase 1 dynamics identical to `city_grid`, only the violations differ
 
 - **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Status:** AMENDED on 2026-10-10 by DD-024 (Phase 1, step 6). The map described here (3 shelters of
+  capacity 30, 90 places) is now `maps/city_grid_overfull.json`; the name `city_grid_tight` now means
+  a new map with 3 shelters of capacity 35 (105 places). The reasoning about identical dynamics still
+  holds for both. The original text is kept below; read "city_grid_tight" in it as "city_grid_overfull".
 - **Decision:** `maps/city_grid_tight.json` is `city_grid` (same seed 42: same 100 nodes, 180 roads,
   3 corner shelters, 4 exits, 10 bottleneck roads of capacity 2) with every shelter's capacity
   lowered from 60 to 30. Three shelters hold 90, so 100 agents cannot all fit. It is the stress map
@@ -509,13 +515,104 @@ each API are in the per-file `.txt` docs.
   (or use 80 to 90 agents). Phase 3: use it for experiments on shelter capacity.
 - **See:** `env/map_generator.txt`, `tests/test_map_generator.py`.
 
+### DD-023 — `RoadGraph.copy()` preserves node, edge and neighbour order (resolves OI-003)
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 6)
+- **Decision:** `RoadGraph.copy()` returns a copy on which `nodes()`, `edges()`, `shelters()`,
+  `exits()` and `neighbors(n)` for every node are the same lists, in the same order, as on the
+  original; the same holds for a copy of a copy. It is implemented with `copy.deepcopy` of the
+  internal networkx graph instead of `networkx.Graph.copy()`. `Environment.copy()` inherits the
+  guarantee. Neighbour order is therefore part of what defines a scenario, and it is fixed by the
+  order of the `"edges"` list of the map file.
+- **Why:** The searches break ties between equal-cost routes by neighbour order. Baselines are run
+  on copies, so a copy that reorders neighbours makes "the same scenario" a slightly different
+  experiment: `build_scenario(path)` and `build_scenario(graph)` disagreed on `campus` (13 of 30
+  nodes had a different neighbour order; 17 of 18 planner x seed cases with 30 agents gave a
+  different `RunResult`). Of the two fixes considered in OI-003, keeping the order in `copy()` was
+  chosen over sorting the neighbours inside the searches because it changes no existing result: every
+  number produced so far came from scenarios built from a map path, and those are untouched. No test
+  had to be re-pinned.
+- **Affects:** Phase 2: the harness may pass a path, pass a loaded graph, or prepare one environment
+  and `Environment.copy()` it for every method; all three give identical runs for the same seed, and
+  they may be mixed. Phase 3: the same holds for experiment sweeps. Anyone who replaces the storage
+  behind `RoadGraph` must keep this guarantee (`tests/test_graph.py`,
+  `test_copy_preserves_node_edge_and_neighbour_order`). The remaining way to change neighbour order
+  is a `save_map` / `load_map` round trip of a hand-written map: OI-004.
+- **See:** `env/graph.txt`, `sim/scenario.txt`; `tests/test_graph.py`, `tests/test_scenario.py`.
+
+### DD-024 — Two stress maps: `city_grid_tight` (3 x 35) and `city_grid_overfull` (3 x 30)
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 6). Amends DD-022.
+- **Decision:** There are two shelter-capacity stress maps, both with the layout of `city_grid` (same
+  generator seed 42: the same 100 nodes, 180 roads, 3 corner shelters, 4 exits and 10 bottleneck
+  roads); only the shelter capacity and the name differ.
+  - `maps/city_grid_tight.json`: every shelter holds **35**, 105 places in total. 100 agents fit
+    overall, with 5 places to spare, but any two shelters together hold only 70, so all three must be
+    used and the agents cannot all go to the shelter nearest to them. This is the map on which a
+    coordinated planner can and should reach **zero** capacity violations with everybody sheltered.
+  - `maps/city_grid_overfull.json`: every shelter holds **30**, 90 places in total. 100 agents can
+    NOT all be sheltered. This is the map that DD-022 introduced under the name `city_grid_tight`;
+    it is kept as the "every shelter fills" edge case.
+- **Why:** The old `city_grid_tight` was infeasible for 100 agents: at least 10 could never be
+  sheltered, so no admission policy could reach zero violations with full evacuation, and it could
+  not show whether coordination works. A stress map needs to be hard but feasible. 35 was chosen as
+  a small margin above 100 / 3: measured with independent A* over seeds 0-19 (100 agents), the
+  busiest shelter receives 36 to 44 agents in 19 of the 20 seeds, so the nearest shelters overflow in
+  19 of 20 runs (`shelter_capacity_violations` 6.2 on average, at most 12) although the map has room
+  for everybody. The infeasible map is still useful for testing what happens when every shelter is
+  full (queueing outside, refused arrivals), so it is kept under a name that says what it is.
+- **Affects:** Phase 1: shelters accept everybody (DD-014), so `city_grid`, `city_grid_tight` and
+  `city_grid_overfull` have identical dynamics, run for run; only `shelter_capacity_violations`
+  differs (0 / 6.2 / 14.7 on average for independent A*). Phase 2: use `city_grid_tight` with 100
+  agents as the target for shelter admission (expected: 0 violations and no loss in the share
+  evacuated); on `city_grid_overfull` `pct_evacuated` is capped at 90 % with 100 agents once
+  admission is enforced (OI-002), so use it for the full-shelter behaviour, or with 80 to 90 agents.
+  Phase 3: both are available for the shelter-capacity experiments.
+- **See:** `env/map_generator.txt`, `README.md`; `tests/test_map_generator.py`.
+
 ## Open items
+
+Status of each item is given in its entry: OI-001 and OI-003 are resolved, OI-002 and OI-004 are
+open.
+
+### OI-001 — Order of "leave" and "enter" within one timestep
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 2)
+- **Status:** RESOLVED on 2026-10-10 by DD-012 (Phase 1, step 4). The original text is kept below.
+- **Question:** Within one timestep, do all agents that finish a road leave it (`leave_edge`) before any
+  agent tries to enter (`enter_edge`), or are leave and enter interleaved agent by agent? With
+  leave-then-enter, an agent can take the slot freed in the same timestep and a full road still lets a
+  steady stream through; with interleaving, the outcome depends on agent order. The `Environment` applies
+  the calls in the order it receives them and takes no position.
+- **Related questions to settle at the same time:** whether hazards advance (`Environment.step`) before
+  or after agents move in a timestep; whether the timestep in which an agent leaves a road still counts
+  toward that road's occupancy; what happens to an agent that is on a road when it becomes blocked.
+- **Why it matters / affects:** Phase 1 (simulation engine, congestion metrics). Phase 2: the reservation
+  table must reserve exactly the timesteps in which the simulation counts an agent on a road, otherwise
+  plans that are valid in the table are refused entry in the simulation (or the reverse). Record the
+  outcome here as a new DD entry and update `env/environment.txt`.
+
+### OI-002 — Shelter admission in the engine
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Status:** open; for Phase 2 (shelter agent).
+- **Question:** In Phase 1 arriving at any shelter node ends the journey (DD-014), also at a shelter the
+  agent only passes through on its way to another one, which can happen once `goals` is restricted to
+  the open shelters. Phase 2 has to decide what the engine does when an agent reaches a full or closed
+  shelter (refuse and let it replan, let it pass through, queue outside), and whether a shelter closes
+  on arrivals or on reservations.
+- **Why it matters / affects:** Phase 2 (shelter agent, `shelter_capacity_violations`), Phase 3
+  (experiments that vary the number of shelters).
 
 ### OI-003 — `RoadGraph.copy()` does not preserve neighbour order
 
 - **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
-- **Status:** open; not fixed in step 5 because `env/graph.py` is a Phase 1 interface that other code
-  and tests rely on; found while writing `sim/run.py`.
+- **Status:** RESOLVED on 2026-10-10 by DD-023 (Phase 1, step 6): `RoadGraph.copy()` now keeps the
+  neighbour order (the `copy.deepcopy` fix suggested below), so `build_scenario(path)`,
+  `build_scenario(graph)` and a copied environment give identical runs. No pinned result changed. The
+  workaround is no longer needed. The original text is kept below.
+- **Original status:** open; not fixed in step 5 because `env/graph.py` is a Phase 1 interface that
+  other code and tests rely on; found while writing `sim/run.py`.
 - **Question:** `RoadGraph.copy()` uses `networkx.Graph.copy()`, which re-inserts the edges and so
   lists the neighbours of some nodes in a different order from the original (13 of 30 nodes on
   `campus.json`). The searches break ties between equal-cost routes by neighbour order, so
@@ -534,31 +631,25 @@ each API are in the per-file `.txt` docs.
   environment for each method gives all methods the same neighbour order, which is fine. Phase 3: same.
 - **See:** `env/graph.txt`, `sim/scenario.txt`.
 
-### OI-002 — Shelter admission in the engine
+### OI-004 — `save_map` -> `load_map` can change the neighbour order of a hand-written map
 
-- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
-- **Status:** open; for Phase 2 (shelter agent).
-- **Question:** In Phase 1 arriving at any shelter node ends the journey (DD-014), also at a shelter the
-  agent only passes through on its way to another one, which can happen once `goals` is restricted to
-  the open shelters. Phase 2 has to decide what the engine does when an agent reaches a full or closed
-  shelter (refuse and let it replan, let it pass through, queue outside), and whether a shelter closes
-  on arrivals or on reservations.
-- **Why it matters / affects:** Phase 2 (shelter agent, `shelter_capacity_violations`), Phase 3
-  (experiments that vary the number of shelters).
-
-### OI-001 — Order of "leave" and "enter" within one timestep
-
-- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 2)
-- **Status:** RESOLVED on 2026-10-10 by DD-012 (Phase 1, step 4). The original text is kept below.
-- **Question:** Within one timestep, do all agents that finish a road leave it (`leave_edge`) before any
-  agent tries to enter (`enter_edge`), or are leave and enter interleaved agent by agent? With
-  leave-then-enter, an agent can take the slot freed in the same timestep and a full road still lets a
-  steady stream through; with interleaving, the outcome depends on agent order. The `Environment` applies
-  the calls in the order it receives them and takes no position.
-- **Related questions to settle at the same time:** whether hazards advance (`Environment.step`) before
-  or after agents move in a timestep; whether the timestep in which an agent leaves a road still counts
-  toward that road's occupancy; what happens to an agent that is on a road when it becomes blocked.
-- **Why it matters / affects:** Phase 1 (simulation engine, congestion metrics). Phase 2: the reservation
-  table must reserve exactly the timesteps in which the simulation counts an agent on a road, otherwise
-  plans that are valid in the table are refused entry in the simulation (or the reverse). Record the
-  outcome here as a new DD entry and update `env/environment.txt`.
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 6; found while fixing OI-003)
+- **Status:** open; documented, not fixed. Nothing in the project is affected today.
+- **Question:** `RoadGraph.edges()` lists the roads grouped by their first endpoint (networkx order),
+  which is the order in which the roads were added only for maps produced by `save_map` or by the grid
+  generator. `save_map` writes the roads in `edges()` order, so loading the written file re-inserts
+  them in a different order from the original whenever the original map file listed its roads in
+  another order: the neighbours of 1 of 8 nodes on `tiny` and 13 of 30 on `campus` come out
+  reordered. The map content is unchanged (`map_to_dict` is equal), but equal-cost ties can then break
+  differently, exactly the effect of OI-003. The grid maps (`city_grid` and its two variants) and any
+  map that has been through `save_map` once are fixed points and are not affected. Possible fixes:
+  make `save_map` write the roads in an order that reproduces every node's neighbour order (such an
+  order always exists and equals `edges()` for the maps that are already stable), or make the
+  searches independent of neighbour order (sorted neighbours), which would change existing results.
+- **Workaround in use:** do not rewrite `maps/tiny.json` or `maps/campus.json` with `save_map`. To
+  hand an identical scenario to several methods, use the map path, `RoadGraph.copy()` or
+  `Environment.copy()` (all exact, DD-023), not a saved-and-reloaded file.
+- **Why it matters / affects:** Phase 2 and Phase 3 if they save modified versions of the
+  hand-written maps (for example a campus variant with other shelter capacities) and expect the runs
+  to match the original apart from the intended change. Generated grid maps are safe.
+- **See:** `env/graph.txt` (LIMITATIONS).
