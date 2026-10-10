@@ -24,7 +24,7 @@ pip install -r requirements.txt
 | Folder | Contents |
 |---|---|
 | `env/` | Road graph, map loader, hazard spread, congestion |
-| `search/` | Cost function, BFS, UCS, A*, space-time A* |
+| `search/` | World-view hook, cost function, BFS, UCS, A*, space-time A* |
 | `agents/` | Agent base class, evacuee, shelter, responder |
 | `coordination/` | Reservation table, priority ordering |
 | `uncertainty/` | Bayesian network, likelihood weighting |
@@ -41,9 +41,9 @@ pip install -r requirements.txt
 
 | Phase | Owner | Scope |
 |---|---|---|
-| 1 | Aridhya | Environment, search (cost function, BFS, UCS, A*), evacuee agent, simulation core, base metrics |
-| 2 | Ratul | Multi-agent coordination (space-time A*, reservation table, priority ordering), replanning, shelter/responder agents |
-| 3 | Tarun | Bayesian uncertainty, communication, final evaluation and baselines |
+| 1 | Aridhya | Environment, cost function, BFS/UCS/A*, agents, simulation engine, metrics, visualisation |
+| 2 | Ratul | Space-time A*, reservation table, priority ordering, shelter agent, replanning, static-route and independent-A* baselines, evaluation harness |
+| 3 | Tarun | Bayesian network, likelihood weighting, responders, communication, belief-based world view, full experiments |
 
 ## How to run
 

@@ -1,8 +1,14 @@
 # AGENTS.md — Multi-Agent Disaster Evacuation Planner
 
-Python 3 university AI project. Full design: `docs/methodology.pdf`. Built sequentially in three phases:
-Phase 1 (Aridhya: environment, search, simulation core), Phase 2 (Ratul: coordination and replanning),
-Phase 3 (Tarun: Bayesian uncertainty, communication, final evaluation).
+Python 3 university AI project. Full design: `docs/methodology.pdf`. Built sequentially in three phases
+(the same split as the phase table in `README.md`):
+
+- Phase 1 (Aridhya): environment, cost function, BFS/UCS/A*, agents, simulation engine, metrics,
+  visualisation.
+- Phase 2 (Ratul): space-time A*, reservation table, priority ordering, shelter agent, replanning,
+  static-route and independent-A* baselines, evaluation harness.
+- Phase 3 (Tarun): Bayesian network, likelihood weighting, responders, communication, belief-based world
+  view, full experiments.
 
 These rules apply to all AI coding tools and developers working in this repository.
 
@@ -51,7 +57,7 @@ Any new dependency must be added to `requirements.txt`.
 
 ### g) Interface freeze after Phase 1
 Once Phase 1 is merged, its public interfaces (planner signature, Agent base class, environment step API,
-risk provider hook) are fixed. Any change must be recorded in `HANDOFF.md` and in the affected `.txt` docs.
+world-view hook) are fixed. Any change must be recorded in `HANDOFF.md` and in the affected `.txt` docs.
 
 ### h) Phase handoff
 Each phase ends with a `HANDOFF.md` section: what works, how to run it, interfaces, known issues.
@@ -80,17 +86,29 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
 - `Environment` (true state, clock, `step()`, traversal time, enter/leave rules, `copy()`): see
   `env/environment.txt`. Its random Generator is for hazard dynamics only; agents, planners and the
   simulation engine must never draw from it.
+- `WorldView` (protocol: `risk(u, v)`, `congestion(u, v)`, `is_blocked(u, v)`) and `TrueWorldView`: see
+  `search/world_view.txt`. This is the single place where planning reads the world. Search and cost code
+  must never read hazard, occupancy or congestion from the graph or the environment directly; Phase 3
+  swaps in a belief-based view without touching search code.
+- `CostParams` (`alpha`, `beta`, both >= 0) and `edge_cost` / `path_cost` / `path_length`: see
+  `search/cost.txt`. `edge_cost >= length` always; a view value outside [0, 1] raises, it is not clamped.
+- Shared search signature `fn(graph, start, goals, view, params) -> SearchResult` for `bfs`, `ucs` and
+  `astar`, the `SearchResult` type (`path`, `cost`, `nodes_expanded`, `goal`) and the definition of
+  `nodes_expanded`: see `search/algorithms.txt`. Blocked roads are unusable in planning. Any new planner
+  (including Phase 2's space-time A*) reuses `edge_cost` and `WorldView` and returns a `SearchResult`.
 
 ## Current status
 
-- Phase 1 (Aridhya: environment, search, simulation core): **in progress.**
-  - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model and the
-    `Environment` (hazard spread, movement and congestion rules).
-  - Remaining: cost function and risk-provider hook, BFS/UCS/A*, Agent base class and evacuee agent,
-    simulation engine, metrics, visualisation.
-- Phase 2 (Ratul: coordination and replanning): not started. Space-time A* belongs here, not to Phase 1,
-  and so do the static-route and independent-A* baselines.
-- Phase 3 (Tarun: Bayesian uncertainty, communication, final evaluation): not started.
+- Phase 1 (Aridhya): **in progress.**
+  - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model, the
+    `Environment` (hazard spread, movement and congestion rules), the world-view hook, the cost function
+    and BFS/UCS/A* (`search/`).
+  - Remaining: Agent base class and evacuee agent, simulation engine, metrics, visualisation.
+- Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
+  table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
+  and the evaluation harness.
+- Phase 3 (Tarun): not started. Bayesian network, likelihood weighting, responders, communication, the
+  belief-based world view and the full experiments.
 
 ## Architecture summary (methodology section 9)
 
@@ -102,11 +120,12 @@ Layered design, top to bottom:
    **Agent Layer** (`agents/`) — evacuee (model-based goal agent with belief over road passability), shelter /
    coordinator, and emergency responder agents.
 3. **Reasoning Layer** (`search/`, `coordination/`, `uncertainty/`) — A* and space-time A*, reservation table,
-   Bayesian belief network (likelihood weighting) producing `risk(e)`, and the replanning trigger.
+   Bayesian belief network (likelihood weighting) producing `risk(e)` (delivered to the planners through
+   a `WorldView`), and the replanning trigger.
 4. **Communication Bus** (`comms/`) — local-radius broadcast with message loss; agents merge incoming
    evidence into their beliefs.
 5. **Visualisation & Metrics Collection** (`viz/`, `eval/`) — live plots and metrics, plus the baseline
    comparison harness (static routes, BFS, UCS, independent A*).
 
 Cost function: `cost(e) = d(e) * (1 + alpha * congestion(e)) * (1 + beta * risk(e))`; heuristic is Euclidean
-distance to the nearest shelter (admissible and consistent).
+distance to the nearest goal of the search, by default the nearest shelter (admissible and consistent).

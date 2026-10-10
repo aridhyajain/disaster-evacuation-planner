@@ -65,12 +65,14 @@ legitimate use is scenario setup before the run, e.g. choosing where the hazard
 starts:  env.hazard_model.ignite_random(env.graph, n, env.rng).
 
 How agents see the world:
-  PHASE 1: agents read the TRUE state directly through env.graph
-  (env.graph.hazard(u, v), occupancy, congestion, ...) and env.is_blocked.
-  PHASE 3 WILL REPLACE THESE DIRECT READS WITH PARTIAL OBSERVATION (local
-  perception radius, noisy reports, beliefs). Code written in Phases 1 and 2
-  should therefore read hazard/blockage in ONE place per agent (the future
-  risk-provider hook), not scattered through the planners.
+  Planning code never reads env.graph.hazard / occupancy / congestion or
+  env.is_blocked directly. It reads them through a WorldView
+  (search/world_view.txt), the single hook between planning and the world.
+  PHASE 1: the view is TrueWorldView(env), which returns the TRUE state.
+  PHASE 3 WILL REPLACE IT WITH PARTIAL OBSERVATION (local perception radius,
+  noisy reports, beliefs) by passing a belief-based view instead; no planner
+  changes. The simulation engine, the metrics and the visualisation are not
+  planning: they keep using the Environment directly.
 
 ================================================================================
 DEPENDS ON / USED BY
@@ -79,9 +81,11 @@ DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, RoadGraphError,
             InvalidValueError), env/hazard.py (HazardModel);
             numpy (third party); copy, math, statistics, dataclasses, numbers
             (stdlib).
-USED BY:    tests/test_environment.py.
-            Planned: search (traversal_time), agents, simulation engine,
-            evaluation harness (copy), visualisation.
+USED BY:    tests/test_environment.py, search/world_view.py (TrueWorldView),
+            tests/test_world_view.py, tests/test_cost.py,
+            tests/test_algorithms.py.
+            Planned: Phase 2 space-time A* (traversal_time), agents,
+            simulation engine, evaluation harness (copy), visualisation.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -216,7 +220,8 @@ LIMITATIONS / KNOWN ISSUES
   more expensive in the cost function and refuses entry when full.
 - copy() rebuilds a plain HazardModel from the parameters; a future subclass
   of HazardModel would need copy() to be extended.
-- No partial observation: env.graph is the truth (replaced in Phase 3).
+- No partial observation: env.graph is the truth, and TrueWorldView hands it
+  to the planners unfiltered (replaced by a belief view in Phase 3).
 
 ================================================================================
 CHANGELOG
@@ -224,3 +229,7 @@ CHANGELOG
 2026-10-10  Aridhya  Initial version: Environment (step, traversal_time,
                      is_blocked, can_enter, enter_edge, leave_edge,
                      reset_occupancy, copy), StepReport, EdgeUnavailableError.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): "How agents see the
+                     world" now points to the WorldView hook
+                     (search/world_view.txt) instead of the "future
+                     risk-provider hook"; USED BY updated. No behaviour change.

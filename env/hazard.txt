@@ -56,8 +56,12 @@ DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, InvalidValueError);
             numpy (third party); math, enum, dataclasses, numbers,
             collections.abc, typing (stdlib).
 USED BY:    env/environment.py, tests/test_hazard.py,
-            tests/test_environment.py.
-            Planned: responder agent (clear), risk provider, visualisation.
+            tests/test_environment.py, tests/test_world_view.py,
+            tests/test_cost.py, tests/test_algorithms.py.
+            Planners see the hazard level and the blocked state through
+            search/world_view.py (TrueWorldView), which goes through the
+            Environment.
+            Planned: responder agent (clear), visualisation.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -219,7 +223,8 @@ LIMITATIONS / KNOWN ISSUES
   1e-9 has no effect.
 - A blocked road keeps growing to 1.0 and keeps spreading.
 - The spread rule gives the TRUE state. What agents believe about it is
-  Phase 3 (Bayesian network); Phase 1 agents read the true hazard directly.
+  Phase 3 (Bayesian network); Phase 1 planners get the true hazard through
+  TrueWorldView (search/world_view.txt).
 
 ================================================================================
 CHANGELOG
@@ -227,3 +232,6 @@ CHANGELOG
 2026-10-10  Aridhya  Initial version: HazardType, HazardParams (with for_type
                      presets), HazardModel (step, ignite, ignite_random, clear,
                      is_blocked, blocked_edges).
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): USED BY updated;
+                     planners read hazard through the WorldView hook. No
+                     behaviour change.

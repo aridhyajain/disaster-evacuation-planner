@@ -121,6 +121,129 @@ each API are in the per-file `.txt` docs.
 - **See:** `env/environment.txt`, `tests/test_environment.py`
   (`test_only_hazard_dynamics_touch_the_environment_rng`).
 
+### DD-006 — The `WorldView` hook: one protocol between planning and the world
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** Planning reads the world in exactly one place: a `WorldView` object passed to the cost
+  function and to every search. It is a `typing.Protocol` with three methods that each take the two end
+  nodes of a road: `risk(u, v) -> float` in [0, 1], `congestion(u, v) -> float` in [0, 1] and
+  `is_blocked(u, v) -> bool`. Phase 1 ships `TrueWorldView(env)` (risk = true hazard level, congestion =
+  true occupancy over capacity, is_blocked = hazard >= block threshold; live, not a snapshot). Search and
+  cost code may read only topology and geometry from the `RoadGraph` (neighbours, length, straight-line
+  distance) and never hazard, occupancy or congestion. This is the "risk-provider hook" announced in
+  DD-003 and `env/environment.txt`.
+- **Why one protocol rather than three callables:**
+  - The three answers must come from the same picture of the world. In Phase 3 `risk` and `is_blocked`
+    are two readings of one posterior (P(blocked) and "P(blocked) above a threshold"); passing them as
+    separate functions would allow a planner to be given the risk of one belief state and the blockage of
+    another.
+  - One parameter keeps the search signature short and stable. Adding a fourth question later (for
+    example a predicted value) extends the protocol without changing any call site.
+  - An object can hold state (the agent's belief dictionary, the environment) and has a name, a type and
+    a `.txt` doc; `isinstance(view, WorldView)` lets the searches reject a wrong argument up front.
+  - A protocol needs no inheritance, so `uncertainty/` does not have to import a base class from
+    `search/` and test stubs are three-line classes.
+- **Affects:** Phase 1: agents hold a view and pass it to the planner. Phase 2: space-time A*, the
+  replanning trigger and the baselines take a `WorldView`; they must not read `env.graph.hazard` or
+  `env.is_blocked` directly. Phase 3: Tarun provides a `BeliefWorldView` (risk = posterior P(blocked),
+  is_blocked = posterior above a threshold, congestion = the agent's estimate) and passes it instead of
+  `TrueWorldView`; no search code changes. Its values must be in [0, 1] (DD-007), symmetric in `(u, v)`
+  and stable during one search call.
+- **See:** `search/world_view.txt`; `tests/test_algorithms.py` (stub view that disagrees with the graph,
+  `NoPeekGraph`).
+
+### DD-007 — Cost function: weights `alpha, beta >= 0`, out-of-range view values raise
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** `edge_cost = length * (1 + alpha * congestion) * (1 + beta * risk)` with the weights in a
+  frozen `CostParams(alpha=1.0, beta=2.0)`. Both weights must be finite and >= 0; they are tunable
+  experiment parameters and the defaults are only a starting point. If the view returns a congestion or
+  risk that is not a number in [0, 1], `edge_cost` raises `InvalidValueError`; it never clamps. A blocked
+  road still has a finite cost: blockage is a separate question (DD-008).
+- **Why:** With non-negative weights and factors in [0, 1], `edge_cost >= length`, and map files guarantee
+  `length >= straight-line distance`; this chain is what makes the A* heuristic admissible and
+  consistent. A negative weight or a silently clamped bad value would break that guarantee (or hide a
+  bug in a belief model) without any visible error.
+- **Affects:** Phase 2: space-time A* must use `edge_cost` for the cost of a move, so that its costs are
+  comparable with the Phase 1 planners. Phase 3: the belief view must return probabilities in [0, 1];
+  the sensitivity experiments vary `alpha` and `beta` through `CostParams`.
+- **See:** `search/cost.txt`.
+
+### DD-008 — Blocked roads are unusable in planning
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** Every search skips a road for which `view.is_blocked(u, v)` is true; such a road is never
+  part of a returned path, whatever its cost. If no goal can be reached without blocked roads the result
+  is "no path" (`path=None`, `cost=inf`), not an expensive path through the hazard. A road that is merely
+  full (occupancy = capacity) is not blocked: it has congestion 1 and is only more expensive.
+- **Why:** The environment refuses entry to a blocked road (DD-004), so a plan through one cannot be
+  executed. Expressing blockage as a very high cost instead would need an arbitrary "large" number, would
+  let the planner trade a blocked road against a long detour, and would make "no route exists"
+  indistinguishable from "the route is expensive". Fullness is temporary and is handled by waiting
+  (Phase 1) and reservations (Phase 2), so it stays a cost.
+- **Affects:** Phase 1: an agent whose search returns no path must have a fallback (wait and replan).
+  Phase 2: space-time A* applies the same rule; the replanning trigger fires when a road of the committed
+  path becomes blocked in the agent's view. Phase 3: the threshold used by the belief view's `is_blocked`
+  decides how cautious agents are; a road believed blocked is avoided even if it is actually open, and
+  the reverse.
+- **See:** `search/algorithms.txt`.
+
+### DD-009 — A* heuristic uses the goal set of the search; closed set without reopening
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** `h(n)` is the smallest straight-line distance from `n` to any of the goals **passed to the
+  search**, not to any shelter of the map (`straight_line_heuristic(graph, node, goals)`). With
+  `goals=None` the goals are all shelters and `h` equals `RoadGraph.nearest_shelter_distance`. A* keeps a
+  closed set and never reopens a node.
+- **Why:** The goal set is what the search is actually trying to reach. When some shelters are closed
+  (full), the distance to the nearest open one is a larger, still valid lower bound, so A* expands fewer
+  nodes; the all-shelters heuristic would stay admissible but pull the search toward shelters it may not
+  use. The heuristic is consistent (metric + `edge_cost >= length >= straight-line distance`), so a
+  node's cost is final when it is first expanded and reopening is never needed.
+- **Affects:** Phase 2: the shelter agent closes a shelter by leaving it out of `goals`; space-time A*
+  should reuse `straight_line_heuristic` (it stays admissible there as long as waiting has a cost >= 0).
+  Phase 3: unchanged by beliefs, because the heuristic uses geometry only.
+- **See:** `search/algorithms.txt`.
+
+### DD-010 — One definition of `nodes_expanded` for every planner
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** `nodes_expanded` is the number of nodes taken off the frontier **and expanded** (their
+  neighbours generated). Each node counts at most once. Stale or duplicate heap entries are not counted.
+  The goal node that ends the search is taken off the frontier but not expanded, so it is not counted.
+  Hence: start is a goal -> 0; no path -> the number of nodes reachable from the start over unblocked
+  roads. BFS, UCS and A* all test for the goal when a node leaves the frontier, so the number means the
+  same for all three.
+- **Why:** The evaluation compares search effort across algorithms; that is only meaningful if the
+  counter is defined once. Counting heap pops would penalise UCS and A* for an implementation detail
+  (lazy deletion) that BFS does not have.
+- **Affects:** Phase 2: space-time A* reports `nodes_expanded` with the same rule, counting expanded
+  `(node, timestep)` states. Phase 3: the "nodes expanded" metric in the experiments is this number.
+- **See:** `search/algorithms.txt`.
+
+### DD-011 — Shared search signature and `SearchResult`; no `reservations` parameter
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 3)
+- **Decision:** `bfs`, `ucs` and `astar` share one signature,
+  `fn(graph, start, goals, view, params) -> SearchResult` (`goals=None` means all shelters), and return a
+  frozen `SearchResult(path, cost, nodes_expanded, goal)` whose `cost` is always the cost of the path
+  under `edge_cost`, for BFS as well. The signature deliberately has **no `reservations` parameter**.
+  Phase 2's space-time A* will be a **separate function** in `search/` that takes the reservation table
+  and the current time as its own arguments, must reuse `edge_cost` and `WorldView`, and must return the
+  same `SearchResult` type.
+- **Why:** The Phase 1 searches work on nodes; a reservation table constrains `(road, timestep)` pairs
+  and needs a search over `(node, timestep)` states with a wait action. An optional `reservations`
+  argument on the Phase 1 functions would either be ignored by BFS/UCS/A* (a parameter that silently
+  does nothing) or force three space-time variants that nobody needs. Keeping it out leaves the baselines
+  simple and exactly as described in the methodology, while the shared result type and the shared cost
+  function keep every planner comparable in the evaluation harness.
+- **Affects:** Phase 1: agents take a planner of type `SearchFunction`. Phase 2: add
+  `space_time_astar(...)` in `search/` rather than changing these functions; the independent-A* baseline
+  is `astar` called per agent. A space-time path contains waits, so Phase 2 has to decide how to carry
+  the timing next to `SearchResult.path` (for example repeated nodes or a companion list) and record it
+  here. If the shared signature ever has to change, rule g applies (`HANDOFF.md` and the `.txt` docs).
+- **See:** `search/algorithms.txt`.
+
 ## Open items
 
 ### OI-001 — Order of "leave" and "enter" within one timestep

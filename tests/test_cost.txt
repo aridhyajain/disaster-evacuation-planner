@@ -1,0 +1,96 @@
+FILE:   tests/test_cost.py
+PHASE:  1 (step 3 - cost function, world-view hook, BFS / UCS / A*)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for search/cost.py: CostParams validation, the edge_cost formula
+on hand-computed cases, rejection of out-of-range view values, the guarantee
+cost >= length, and path_cost / path_length.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_cost.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: search/cost.py, search/world_view.py, env/environment.py,
+            env/graph.py, env/hazard.py, env/map_generator.py; numpy; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  FIRE, DEFAULT   FIRE hazard parameters; CostParams() (alpha 1.0, beta 2.0)
+  class StubView(risk=0.0, congestion=0.0, risks=None, congestions=None)
+      A WorldView that returns fixed values, with optional per-road overrides
+      (dictionaries keyed by a (u, v) pair; stored under edge_key). It never
+      looks at the graph and never blocks a road. The values are returned
+      unchecked, so it can also return invalid ones.
+  small_graph() -> RoadGraph
+      a - b - c - s in a line; road lengths 1, 2, 10; capacities 2, 1, 4.
+  make_env(graph) -> Environment      FIRE environment, seed 0.
+
+Tests - CostParams
+  test_default_weights                      (1.0, 2.0)
+  test_params_are_frozen_and_compared_by_value
+  test_zero_weights_are_allowed
+  test_invalid_weights                      negative, nan, inf, bool, str, None
+                                            for alpha and for beta
+
+Tests - edge_cost
+  test_free_road_costs_its_length
+  test_formula_on_hand_computed_cases       8 (congestion, risk, alpha, beta)
+                                            combinations on a road of length 2
+  test_cost_is_the_same_in_both_directions
+  test_with_the_true_world_view             occupancy 1/2 and hazard 0.25 ->
+                                            1 * 1.5 * 1.5; a blocked road
+                                            still has a finite cost
+  test_the_view_wins_over_the_graph_state   graph says hazardous and full, the
+                                            stub says clean -> plain length;
+                                            and the reverse
+  test_out_of_range_view_values_raise       1.0000001, 1.5, -0.0001, -1, nan,
+                                            inf, True, "0.5", None for
+                                            congestion and for risk
+  test_out_of_range_values_raise_even_when_their_weight_is_zero
+  test_boundary_and_numpy_values_are_accepted
+                                            0 and 1; numpy.float64; the result
+                                            is a Python float
+  test_edge_cost_unknown_road               UnknownEdgeError / UnknownNodeError
+  test_cost_is_never_below_the_length_for_random_states
+                                            12 seeded 5x6 grids with random
+                                            hazard, random (also overcrowded)
+                                            occupancy and random weights:
+                                            cost >= length EXACTLY, and
+                                            <= length * (1+alpha) * (1+beta)
+
+Tests - path_cost / path_length
+  test_path_length_and_cost_on_a_free_map
+  test_path_cost_is_the_sum_of_the_edge_costs   2 + 6 + 10 = 18
+  test_one_node_path_is_free                0.0
+  test_paths_may_be_any_iterable            tuple, iterator
+  test_path_may_revisit_a_road
+  test_empty_or_string_paths_raise          [], (), "ab", ""
+  test_paths_with_unknown_nodes_or_missing_roads_raise
+  test_path_cost_propagates_out_of_range_view_values
+  test_path_cost_does_not_reject_blocked_roads
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_cost.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- StubView is duplicated (in a slightly larger form) in
+  tests/test_algorithms.py; the two are kept separate so each test file can be
+  read on its own.
+- The random-state test uses fixed seeds (grid seeds 0..11, values from seed
+  2026); it is a regression check, not a proof.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

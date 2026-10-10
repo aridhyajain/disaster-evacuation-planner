@@ -16,7 +16,9 @@ DEPENDS ON / USED BY
 ================================================================================
 DEPENDS ON: env/graph.py (RoadGraph, NodeType, InvalidValueError);
             numpy (third party); math (stdlib).
-USED BY:    tests/test_map_generator.py. Planned: evaluation harness (eval/).
+USED BY:    tests/test_map_generator.py, tests/test_environment.py,
+            tests/test_hazard.py, tests/test_cost.py, tests/test_algorithms.py.
+            Planned: evaluation harness (eval/).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -107,3 +109,5 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only: road_capacity described as the maximum
                      number of agents on a road at the same time (was
                      "persons/timestep"). No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): USED BY updated. No
+                     behaviour change.

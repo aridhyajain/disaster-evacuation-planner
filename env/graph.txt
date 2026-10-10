@@ -50,8 +50,15 @@ DEPENDS ON: networkx (third party); json, math, enum, numbers, pathlib (stdlib).
             No other project file.
 USED BY:    env/map_generator.py, env/hazard.py, env/environment.py,
             tests/test_graph.py, tests/test_map_generator.py,
-            tests/test_hazard.py, tests/test_environment.py.
-            Planned: search, agents, simulation engine.
+            tests/test_hazard.py, tests/test_environment.py,
+            search/world_view.py, search/cost.py, search/algorithms.py,
+            tests/test_world_view.py, tests/test_cost.py,
+            tests/test_algorithms.py.
+            Planned: agents, simulation engine.
+NOTE:       search/ uses only topology and geometry from the graph (neighbors,
+            length, euclidean, shelters, has_node). Hazard, occupancy and
+            congestion reach the planners through a WorldView
+            (search/world_view.txt), never through these methods directly.
 
 ================================================================================
 JSON MAP FORMAT
@@ -296,7 +303,10 @@ LIMITATIONS / KNOWN ISSUES
   (alpha, beta >= 0), which is the search module's responsibility.
 - nearest_shelter_distance considers ALL shelters, including full ones. That
   keeps the heuristic admissible, just less tight, when a shelter is closed.
-  It is O(number of shelters) per call and not cached.
+  It is O(number of shelters) per call and not cached. search/algorithms.astar
+  therefore does not call it: it takes the minimum of euclidean() over the
+  goals it was given (search.algorithms.straight_line_heuristic), which is the
+  same value when the goals are all shelters and tighter when some are closed.
 - Coordinates are planar; latitude/longitude would need projecting first.
 - validate() is not re-run automatically after add_node / add_edge.
 
@@ -312,3 +322,8 @@ CHANGELOG
                      the add_edge / capacity / set_occupancy entries. Noted that
                      the limit is enforced by Environment.enter_edge. USED BY
                      updated. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 3): USED BY lists the
+                     search modules and their tests; noted that planners read
+                     hazard / congestion through a WorldView and that A* uses
+                     the goal-set heuristic instead of
+                     nearest_shelter_distance. No behaviour change.

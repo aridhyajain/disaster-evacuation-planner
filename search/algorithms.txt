@@ -1,0 +1,219 @@
+FILE:   search/algorithms.py
+PHASE:  1 (step 3 - cost function, world-view hook, BFS / UCS / A*)
+AUTHOR: Aridhya
+
+================================================================================
+THE SHARED SIGNATURE   (read this first)
+================================================================================
+    bfs(graph, start, goals, view, params)   -> SearchResult
+    ucs(graph, start, goals, view, params)   -> SearchResult
+    astar(graph, start, goals, view, params) -> SearchResult
+
+  graph   RoadGraph. Used for topology and geometry only (neighbors, length,
+          euclidean). Its hazard / occupancy / congestion are never read.
+  start   NodeId to start from.
+  goals   iterable of NodeIds to reach, or None = graph.shelters().
+  view    WorldView (search/world_view.txt): the ONLY source of risk,
+          congestion and blocked roads.
+  params  CostParams (search/cost.txt).
+
+The three functions are interchangeable: the type alias SearchFunction
+describes all of them, so an agent or the evaluation harness can be handed
+"a planner" without knowing which one it is.
+
+RULES THAT HOLD FOR ALL THREE
+  1. BLOCKED ROADS ARE UNUSABLE. A road with view.is_blocked(u, v) is skipped;
+     it is never part of a returned path, whatever its cost.
+  2. COMPARABLE COST. SearchResult.cost is the cost of the returned path under
+     search.cost.edge_cost - also for BFS, which ignores cost while searching.
+     It equals path_cost(graph, result.path, view, params) exactly.
+  3. MULTIPLE GOALS. The search stops when the first goal is taken off the
+     frontier. For UCS and A* that is the cheapest reachable goal; for BFS the
+     goal reachable over the fewest roads.
+  4. nodes_expanded (ONE DEFINITION): the number of nodes taken off the
+     frontier AND expanded, i.e. whose neighbours were generated.
+       - Every node is expanded at most once.
+       - Stale or duplicate heap entries (a node that was queued again at a
+         lower cost; the old entry is popped later and skipped) are NOT
+         counted.
+       - The goal node that ends the search is taken off the frontier but not
+         expanded, so it is NOT counted.
+       - Consequences: start in goals -> 0. No path -> the number of nodes
+         reachable from the start over unblocked roads (all were expanded).
+  5. DETERMINISM. Neighbours are visited in graph order (the order in which
+     the roads were added, i.e. map-file order). UCS and A* break ties in the
+     priority with an insertion counter (first queued, first out), so the heap
+     never compares node ids. BFS uses a FIFO queue. The same inputs always
+     give the same path and the same nodes_expanded; there is no randomness.
+  6. The searches are pure: they change neither the graph nor the environment
+     and draw no random numbers.
+
+================================================================================
+PURPOSE
+================================================================================
+Single-agent route search on the road graph: breadth-first search (fewest
+roads), uniform-cost search (Dijkstra, cheapest path) and A* (cheapest path,
+guided by the straight-line distance to the nearest goal). BFS and UCS are
+baselines of the evaluation (methodology section 8); A* is the planner the
+evacuee agents use. Also defines SearchResult, the result type every planner
+returns.
+
+WHY THE HEURISTIC IS ADMISSIBLE AND CONSISTENT
+  h(n) = min over the GIVEN goals of graph.euclidean(n, goal).
+  * Straight-line distance is a metric, so for any road (u, v) and goal g:
+        euclidean(u, g) <= euclidean(u, v) + euclidean(v, g).
+  * Every road satisfies  edge_cost(u, v) >= length(u, v) >= euclidean(u, v)
+    (search/cost.txt, env/graph.txt).
+  * Taking g as the goal closest to v:
+        h(u) <= euclidean(u, g) <= edge_cost(u, v) + h(v)      (consistent)
+    and h(goal) = 0, which together imply h(n) <= true cost to the nearest
+    goal (admissible).
+  The goals passed to the search are used, not all shelters: when some
+  shelters are closed (full), the distance to the nearest OPEN one is a larger
+  and still valid lower bound, so A* expands fewer nodes.
+  With goals=None the heuristic equals graph.nearest_shelter_distance(n).
+
+WHY A CLOSED SET WITHOUT REOPENING IS SAFE
+  With a consistent heuristic, f = g + h never decreases along a path, so the
+  first time a node is taken off the frontier its g is already the cheapest
+  possible. A cheaper route to it cannot turn up later, so an expanded node
+  never has to be put back ("reopened"). UCS is the same algorithm with h = 0,
+  which is trivially consistent because every edge cost is > 0.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, NodeId, InvalidValueError,
+            UnknownNodeError), search/cost.py (CostParams, edge_cost,
+            path_cost), search/world_view.py (WorldView);
+            heapq, math, collections, collections.abc, dataclasses (stdlib).
+USED BY:    tests/test_algorithms.py.
+            Planned: evacuee agent (astar), evaluation harness (bfs, ucs as
+            baselines), Phase 2 space-time A* (returns SearchResult, reuses
+            straight_line_heuristic).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class SearchResult   (frozen dataclass) ----------------------------------------
+SearchResult(path: list[NodeId] | None, cost: float, nodes_expanded: int,
+             goal: NodeId | None)
+  path            node ids from the start to the reached goal, both included;
+                  [start] if the start is a goal; None if no goal is reachable
+  cost            cost of path under edge_cost (rule 2); 0.0 for [start];
+                  math.inf if there is no path
+  nodes_expanded  int >= 0, see rule 4
+  goal            the goal that was reached (== path[-1]); None if no path
+  found -> bool   (property) True iff path is not None
+  Compared by value. The fields cannot be reassigned; path is a plain list,
+  treat it as read-only.
+
+--- SearchFunction   (type alias) ---------------------------------------------------
+Callable[[RoadGraph, NodeId, Iterable[NodeId] | None, WorldView, CostParams],
+         SearchResult] - the shared signature.
+
+--- Arguments and errors common to bfs, ucs and astar -------------------------------
+  inputs:  graph  - RoadGraph
+           start  - a node of graph
+           goals  - iterable of nodes of graph (list, tuple, set, iterator);
+                    order and duplicates do not matter. None = graph.shelters().
+           view   - object with the three WorldView methods
+           params - CostParams
+  output:  SearchResult
+  raises:  UnknownNodeError   start or any goal is not in the graph (checked
+                              before searching, even if the start is a goal)
+           InvalidValueError  goals is empty; goals is None and the map has no
+                              shelters; goals is a str (use [node] for a single
+                              goal); graph is not a RoadGraph; view lacks one
+                              of the three methods; params is not a CostParams;
+                              the view returns a congestion or risk outside
+                              [0, 1] (raised by edge_cost)
+  side effects: none.
+
+--- bfs(graph, start, goals, view, params) -> SearchResult --------------------------
+Breadth-first search. Returns the path with the fewest roads to any goal; among
+those, the one found first in graph order. Cost plays no part in the search:
+only view.is_blocked is consulted, and view.risk / view.congestion are read
+only for the roads of the path that is returned (to report its cost).
+Consequence: a view with an out-of-range value on some other road is not
+noticed by bfs.
+
+--- ucs(graph, start, goals, view, params) -> SearchResult --------------------------
+Uniform-cost search (Dijkstra's algorithm on edge_cost) with a binary heap and
+lazy deletion. Returns a cheapest path to the cheapest reachable goal.
+
+--- astar(graph, start, goals, view, params) -> SearchResult ------------------------
+A* on edge_cost with h = straight_line_heuristic over the given goals, closed
+set, no reopening. Returns a path with the same cost as ucs (it may be a
+different path when several are equally cheap). Because h is consistent, every
+node A* expands is one that ucs expands too (in exact arithmetic), so its
+nodes_expanded is never larger. h is computed once per node and cached for the
+call.
+
+--- straight_line_heuristic(graph: RoadGraph, node: NodeId,
+                            goals: Iterable[NodeId]) -> float --------------------
+The A* heuristic: min over goals of graph.euclidean(node, goal).
+  inputs:  node - a node of graph; goals - non-empty iterable of nodes
+           (None is NOT accepted here; pass graph.shelters()).
+  output:  float >= 0; 0.0 if node is a goal.
+  raises:  InvalidValueError if goals is empty; UnknownNodeError for an
+           unknown node or goal.
+  side effects: none. O(number of goals) per call, not cached.
+  Public so that Phase 2's space-time A* uses the same heuristic.
+
+Private helpers (not part of the interface): _prepare (argument validation and
+goal list), _reconstruct (path from the parent links), _best_first (the loop
+shared by ucs and astar).
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from search.algorithms import astar, bfs, ucs
+from search.cost import CostParams
+from search.world_view import TrueWorldView
+
+view, params = TrueWorldView(env), CostParams()
+result = astar(env.graph, "library_exit", None, view, params)   # None = all shelters
+if result.found:
+    print(result.path, result.cost, result.goal, result.nodes_expanded)
+open_shelters = [s for s in env.graph.shelters() if s != "shelter_main_gate"]
+detour = astar(env.graph, "library_exit", open_shelters, view, params)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- NO TIME, NO OTHER AGENTS. The searches plan one route against the world as
+  the view shows it at the moment of the call. They do not model hazard
+  spreading while the agent walks, and they do not know about other agents'
+  plans. That is why the signature has no `reservations` parameter: Phase 2's
+  space-time A* is a SEPARATE function in search/ (state = (node, timestep),
+  with a wait action and a reservation table). It must reuse edge_cost and the
+  WorldView and return a SearchResult, but it does not share this signature.
+  See docs/design_decisions.md DD-011.
+- A full road (occupancy = capacity) is not blocked for the planner; it is
+  only more expensive. The returned path may start with a road the
+  environment currently refuses; the agent then waits (DD-004).
+- "Unusable" is binary. A road just below the block threshold is used if it
+  is on the cheapest path; only beta discourages it.
+- Optimality of UCS / A* assumes the view is symmetric in (u, v) and does not
+  change during the call.
+- Floating point: map files may make a road up to 1e-9 shorter than the
+  straight-line distance (HEURISTIC_TOLERANCE in env/graph.py), so on such a
+  map consistency can be violated by 1e-9 per road and the A* cost can exceed
+  the UCS cost by a comparable amount. The tests compare costs with a relative
+  tolerance of 1e-9.
+- When several paths have exactly the same cost, ucs and astar may return
+  different ones (same cost, both optimal). Each is deterministic on its own.
+- Tie-breaking is first-in-first-out, as specified. On uniform grids A* would
+  expand somewhat fewer nodes with a "prefer larger g" tie-break; not done, to
+  keep one simple rule for both algorithms.
+- Complexity: bfs O(V + E); ucs and astar O(E log E) heap operations, plus
+  O(number of goals) per node for the heuristic in astar.
+- Paths are lists of node ids; they carry no timing. Travel time is the sum of
+  Environment.traversal_time over the path, computed by the caller.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: SearchResult, SearchFunction, bfs, ucs,
+                     astar, straight_line_heuristic.

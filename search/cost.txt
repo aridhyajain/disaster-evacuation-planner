@@ -1,0 +1,138 @@
+FILE:   search/cost.py
+PHASE:  1 (step 3 - cost function, world-view hook, BFS / UCS / A*)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The cost function of methodology section 3:
+
+    cost(e) = d(e) * (1 + alpha * congestion(e)) * (1 + beta * risk(e))
+
+  d(e)           physical length of the road, from the RoadGraph
+  congestion(e)  in [0, 1], from the WorldView
+  risk(e)        in [0, 1], from the WorldView
+  alpha, beta    weights >= 0, in CostParams
+
+plus the cost and the physical length of a whole path.
+
+WHY cost(e) >= d(e), AND WHY IT MATTERS
+  alpha >= 0, beta >= 0 and both congestion and risk are in [0, 1], so both
+  factors are >= 1 and therefore cost(e) >= d(e). The map format guarantees
+  d(e) >= straight-line distance between the endpoints (env/graph.txt). Put
+  together:
+
+      cost(e) >= d(e) >= euclidean(u, v)
+
+  which is exactly what makes the straight-line A* heuristic admissible and
+  consistent (search/algorithms.txt). Both halves are enforced: CostParams
+  rejects negative weights, and edge_cost rejects a congestion or risk outside
+  [0, 1] instead of clamping it. The inequality also holds exactly in floating
+  point (no tolerance needed): 1 + x >= 1 for x >= 0, and multiplying a
+  positive length by a factor >= 1 never rounds below the length.
+
+Congestion and risk are NEVER read from the graph here: they come from the
+WorldView (search/world_view.txt), so the same function works on ground truth
+(Phase 1) and on beliefs (Phase 3).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (RoadGraph, NodeId, InvalidValueError),
+            search/world_view.py (WorldView); math, numbers, dataclasses,
+            collections.abc, typing (stdlib).
+USED BY:    search/algorithms.py, tests/test_cost.py,
+            tests/test_algorithms.py.
+            Planned: Phase 2 space-time A* (must reuse edge_cost), agents,
+            metrics.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+--- class CostParams   (frozen dataclass) ----------------------------------------
+CostParams(alpha: float = 1.0, beta: float = 2.0)
+  alpha  weight of congestion, finite number >= 0. A completely full road
+         costs (1 + alpha) times its length. Default 1.0: a full road counts
+         as twice as long.
+  beta   weight of risk, finite number >= 0. A road with risk 1 costs
+         (1 + beta) times its length. Default 2.0: risk matters more than
+         crowding; a road just below the FIRE block threshold (risk 0.69)
+         costs about 2.4 times its length.
+  BOTH ARE TUNABLE experiment parameters, not constants of the model; the
+  defaults are a starting point. alpha = beta = 0 gives plain shortest-path by
+  length.
+  raises:  InvalidValueError if a weight is negative, nan, infinite, a bool or
+           not a number.
+  Immutable; compared by value; hashable.
+
+--- edge_cost(graph: RoadGraph, u: NodeId, v: NodeId, view: WorldView,
+              params: CostParams) -> float ------------------------------------
+Cost of crossing road u - v:
+    graph.length(u, v) * (1 + alpha * view.congestion(u, v))
+                       * (1 + beta * view.risk(u, v))
+  inputs:  graph  - the road graph (only the length is read from it)
+           u, v   - end nodes of an existing road, in either order
+           view   - any WorldView
+           params - the weights
+  output:  float >= graph.length(u, v); the same for (u, v) and (v, u) if the
+           view is symmetric.
+  raises:  InvalidValueError if the view returns a congestion or risk that is
+           not a number in [0, 1] (nan, bool and non-numbers included). The
+           check is made even when the corresponding weight is 0, and the
+           value is NOT clamped: an out-of-range value means the view is
+           broken, and hiding that would silently break admissibility.
+           UnknownNodeError / UnknownEdgeError if the road does not exist.
+  side effects: none (calls view.congestion and view.risk once each).
+  NOTE: a blocked road still has a finite cost. Whether a road may be used at
+  all is view.is_blocked, which the searches check; edge_cost does not.
+
+--- path_cost(graph: RoadGraph, path: Iterable[NodeId], view: WorldView,
+              params: CostParams) -> float ------------------------------------
+Sum of edge_cost over the consecutive roads of path, added up from the start.
+  inputs:  path - node ids in travel order (list, tuple, iterator, ...); at
+                  least one node. Repeated nodes / roads are allowed.
+  output:  float >= path_length(graph, path); 0.0 for a one-node path.
+  raises:  InvalidValueError if path is empty or a str, or the view returns a
+           value outside [0, 1]; UnknownNodeError if a node is unknown;
+           UnknownEdgeError if two consecutive nodes are not joined by a road.
+  side effects: none.
+  This is the number reported as SearchResult.cost by all three searches (the
+  equality is exact, not approximate). Blocked roads are not rejected.
+
+--- path_length(graph: RoadGraph, path: Iterable[NodeId]) -> float ---------------
+Physical length of path: the sum of graph.length over its consecutive roads.
+Does not use a WorldView.
+  output:  float >= 0; 0.0 for a one-node path.
+  raises:  as path_cost, without the view-related error.
+  side effects: none.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from search.cost import CostParams, edge_cost, path_cost, path_length
+from search.world_view import TrueWorldView
+
+view, params = TrueWorldView(env), CostParams(alpha=1.0, beta=2.0)
+c = edge_cost(env.graph, "a", "b", view, params)        # >= env.graph.length("a", "b")
+total = path_cost(env.graph, ["exit", "a", "b"], view, params)
+metres = path_length(env.graph, ["exit", "a", "b"])
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Cost is in length units, not timesteps. Simulated travel time is the sum of
+  Environment.traversal_time and is not affected by congestion or hazard
+  (DD-004); the cost only steers the route.
+- Cost describes the world as the view sees it at the moment of the call. It
+  does not predict how hazard or congestion will change along the way.
+- Congestion saturates at 1 (a full road and an overcrowded road cost the
+  same), because RoadGraph.congestion is clipped.
+- edge_cost does not check the type of params or view; a wrong object fails
+  with AttributeError. The searches check both once per call.
+- The default weights (1.0, 2.0) have not been tuned against experiments yet.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: CostParams, edge_cost, path_cost,
+                     path_length.
