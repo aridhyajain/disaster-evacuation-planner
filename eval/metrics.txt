@@ -89,8 +89,11 @@ DEPENDS ON: agents/base.py (Agent, AgentStatus), env/graph.py (RoadGraph,
             (stdlib).
 USED BY:    sim/engine.py, tests/test_metrics.py, tests/test_engine.py,
             tests/test_scenario.py.
-            Planned: visualisation, entry-point script, Phase 2 evaluation
-            harness (tables over many RunResults).
+            sim/run.py (prints and writes a RunResult), eval/quick_compare.py
+            (aggregates RunResults over seeds), tests/test_run.py,
+            tests/test_quick_compare.py.
+            Planned: Phase 2 evaluation harness (tables over many
+            RunResults).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -172,6 +175,11 @@ LIMITATIONS / KNOWN ISSUES
 - mean_congestion is 0.0 (not None) when no road was ever used.
 - Congestion is sampled once per timestep, after the moves; it is never above
   1 because capacity is a hard limit.
+- peak_congestion is 1.00 in practically every busy run (100 % of 80 runs on
+  campus, city_grid and city_grid_tight, 94 % on tiny): with hard capacity a
+  single road that is full once reaches the maximum, so it cannot tell methods
+  apart. Compare total_wait_steps, max_waiting_agents, mean_congestion and the
+  evacuation times instead (DD-021).
 - No wall-clock runtime: it is not reproducible, so it is measured by the
   caller.
 
@@ -179,3 +187,7 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: MetricsCollector, RunResult.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated; no
+                     behaviour change. See DD-020 / DD-021 for how the
+                     comparison script treats total_replan_events and
+                     peak_congestion.

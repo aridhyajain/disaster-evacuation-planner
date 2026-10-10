@@ -47,9 +47,11 @@ DEPENDS ON: agents/evacuee.py (EvacueeAgent), env/environment.py
             (TrueWorldView), sim/engine.py (SimConfig, Simulation);
             numpy (third party); collections.abc, pathlib, types, typing
             (stdlib).
-USED BY:    tests/test_scenario.py.
-            Planned: entry-point script, visualisation, Phase 2 evaluation
-            harness (spawn_agents, scenario_rngs).
+USED BY:    sim/run.py (command-line entry point), eval/quick_compare.py,
+            tests/test_scenario.py, tests/test_run.py,
+            tests/test_quick_compare.py, tests/test_animate.py.
+            Planned: Phase 2 evaluation harness (spawn_agents,
+            scenario_rngs).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -164,9 +166,18 @@ LIMITATIONS / KNOWN ISSUES
 - ignition_edges always ignites at the hazard model's ignition_level; for
   another level call sim.env.hazard_model.ignite(...) before the run.
 - A map with only shelter nodes cannot have agents.
+- A RoadGraph argument is COPIED, and RoadGraph.copy() does not keep the
+  neighbour order (env/graph.txt, OI-003), so build_scenario(graph, ...) can
+  break ties between equal-cost routes differently from build_scenario(path,
+  ...) with the same seed. Both are deterministic and equally valid; compare
+  runs only within one of the two ways. sim/run.py and eval/quick_compare.py
+  always pass the path.
 
 ================================================================================
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: build_scenario, spawn_agents,
                      scenario_rngs, PLANNERS.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated; the
+                     copy / neighbour-order limitation (OI-003) added. No
+                     behaviour change.

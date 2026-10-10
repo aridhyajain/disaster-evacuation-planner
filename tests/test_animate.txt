@@ -1,0 +1,85 @@
+FILE:   tests/test_animate.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for viz/animate.py, all on the Agg backend (matplotlib.use("Agg")
+at the top of the file): single frames drawn from recorded traces, the PNG and
+GIF writers, the FuncAnimation, and the edge cases (zero hazard, stranded
+agents, a one-snapshot trace, an empty trace).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_animate.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: viz/animate.py, sim/scenario.py, sim/engine.py, agents/base.py,
+            env/graph.py, env/hazard.py; matplotlib; pytest;
+            maps/tiny.json, maps/city_grid_tight.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  recorded(map, n_agents, seed, **kw)  runs a scenario with a trace ->
+                                       (graph, trace, result)
+  agent_dots(ax)                       the agent scatter collection(s)
+                                       (zorder 4)
+  dot_colours(ax)                      RGBA face colours of the agent dots
+  mark_rendered(animation)             tells matplotlib an inspected-only
+                                       animation counts as rendered (silences
+                                       its "deleted without rendering" warning)
+  title_numbers(ax)                    the left title of the axes
+
+Tests - pure helpers
+  test_hazard_colour_is_grey_then_orange_to_red
+  test_road_width_is_proportional_to_capacity_with_a_floor
+  test_agent_position_at_node_and_interpolated     incl. direction of travel
+
+Tests - draw_frame
+  test_draw_frame_runs_on_every_frame_of_a_recorded_trace   reuses/clears ax
+  test_title_counts_match_the_snapshot      t, arrived, on a road, waiting,
+                                            stranded, blocked roads
+  test_arrived_agents_are_not_drawn_and_dots_are_coloured_by_status
+  test_shelter_label_shows_the_load_and_the_capacity
+  test_blocked_roads_are_drawn_dashed_and_black   earthquake, 6 blocked
+  test_hazard_colours_appear_on_the_roads
+  test_trace_with_zero_hazard               ignition_edges=[]
+  test_trace_with_stranded_agents           all roads into the shelter blocked
+  test_agents_on_one_node_are_fanned_out_but_deterministically
+  test_draw_frame_rejects_wrong_types
+  test_drawing_does_not_change_the_run
+
+Tests - files and animation
+  test_save_frame_png_writes_a_png          non-empty, PNG signature, default -1
+  test_save_frame_png_validation            index, suffix, empty trace
+  test_save_gif_of_a_short_run              non-empty, GIF signature
+  test_save_gif_validation                  suffix, fps, empty trace
+  test_animate_returns_a_funcanimation_with_one_frame_per_snapshot
+  test_frame_step_always_includes_the_last_frame
+  test_animate_rejects_an_empty_or_bad_trace
+  test_a_single_snapshot_trace_works        PNG and GIF of Simulation.snapshot()
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_animate.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Pictures are checked structurally (collections, colours, text), not pixel by
+  pixel; a drawing that is wrong but structurally consistent would pass.
+- The GIF tests use a tiny map and dpi 40 to stay fast; the speed of long GIFs
+  is not tested.
+- mark_rendered touches the private attribute _draw_was_started of matplotlib's
+  Animation; if a matplotlib release renames it the helper becomes a no-op and
+  the warning returns (the tests still pass).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

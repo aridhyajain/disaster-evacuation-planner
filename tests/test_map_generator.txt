@@ -25,6 +25,9 @@ Helpers
   CITY_GRID_ARGS
       The keyword arguments that produced maps/city_grid.json (same as in
       env/map_generator.txt).
+  CITY_GRID_TIGHT_ARGS
+      CITY_GRID_ARGS with shelter_capacity=30 and name="city_grid_tight": the
+      call that produced maps/city_grid_tight.json.
   make(seed, **overrides) -> dict
       Generates a 6x7 grid with 3 shelters, 3 exits and 5 low-capacity roads
       and returns it as a map dictionary, for equality comparisons.
@@ -45,6 +48,19 @@ Tests
                                            save_map -> load_map gives it back
   test_city_grid_json_is_reproducible      generate_grid_map(**CITY_GRID_ARGS)
                                            equals maps/city_grid.json
+  test_city_grid_tight_json_is_reproducible
+                                           generate_grid_map(
+                                           **CITY_GRID_TIGHT_ARGS) equals
+                                           maps/city_grid_tight.json
+  test_city_grid_tight_loads_and_cannot_hold_100_agents
+                                           the map loads and validates; 100
+                                           nodes, 180 roads, 10 roads of
+                                           capacity 2, 3 shelters, total
+                                           shelter capacity 90
+  test_city_grid_tight_differs_from_city_grid_only_in_shelter_capacity
+                                           same roads, nodes, shelters and
+                                           exits as city_grid; only the
+                                           shelter capacity (30 vs 60) differs
 
 ================================================================================
 EXAMPLE USAGE
@@ -64,3 +80,6 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version.
+2026-10-10  Aridhya  Phase 1 step 5: three tests for maps/city_grid_tight.json
+                     (reproducible, loads with total shelter capacity 90, differs
+                     from city_grid only in shelter capacity).

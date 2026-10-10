@@ -314,6 +314,15 @@ LIMITATIONS / KNOWN ISSUES
   same value when the goals are all shelters and tighter when some are closed.
 - Coordinates are planar; latitude/longitude would need projecting first.
 - validate() is not re-run automatically after add_node / add_edge.
+- copy() does NOT preserve the order of neighbors(): the copy lists a node's
+  neighbours in the order in which networkx re-inserts the edges, which differs
+  from the original for some nodes (13 of 30 on maps/campus.json). Everything
+  that depends on neighbour order - in practice the tie-break between equal-cost
+  routes in bfs / ucs / astar - can therefore give a different, equally good
+  route on a copy. build_scenario(path) and build_scenario(graph) (which copies
+  the graph) can differ for the same seed. Open item OI-003 in
+  docs/design_decisions.md; sim/run.py and eval/quick_compare.py pass the map
+  PATH to avoid it.
 
 ================================================================================
 CHANGELOG
@@ -335,3 +344,6 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
                      agents, the simulation engine, the scenario builder and
                      the metrics. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): LIMITATIONS notes that
+                     copy() does not preserve neighbour order (OI-003). No
+                     behaviour change.

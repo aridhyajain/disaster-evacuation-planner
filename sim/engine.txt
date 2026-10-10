@@ -102,8 +102,9 @@ DEPENDS ON: agents/base.py (Agent, AgentStatus, Move, Wait, Observation),
             collections.abc, dataclasses, typing (stdlib).
 USED BY:    sim/scenario.py, tests/test_engine.py, tests/test_metrics.py,
             tests/test_scenario.py.
-            Planned: visualisation (trace), entry-point script, Phase 2
-            evaluation harness.
+            viz/animate.py (StepSnapshot, AgentSnapshot; draws the trace),
+            sim/run.py (via build_scenario), tests/test_animate.py.
+            Planned: Phase 2 evaluation harness.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -269,3 +270,6 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: Simulation, SimConfig, StepSummary,
                      StepSnapshot, AgentSnapshot, the three error classes.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 5): USED BY updated (the
+                     visualiser draws StepSnapshot traces). No behaviour
+                     change.

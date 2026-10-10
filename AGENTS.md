@@ -114,6 +114,19 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
   into a hazard stream and an agent stream): see `sim/scenario.txt`.
 - `RunResult` (field names and their definitions, `to_dict()`) and `MetricsCollector`: see
   `eval/metrics.txt`.
+- Command-line entry point `python -m sim.run` (options, exit codes, the summary) and `main(argv) -> int`,
+  `resolve_map_path`: see `sim/run.txt`. It always passes the map PATH to `build_scenario` (OI-003), so
+  its numbers equal `build_scenario("maps/<name>.json", ...)`. An interactive window opens only with
+  `--animate`.
+- Visualisation `draw_frame`, `animate`, `save_gif`, `save_frame_png` over a `StepSnapshot` trace: see
+  `viz/animate.txt`. The module never imports pyplot and never calls `show()`; the colour vocabulary is
+  DD-018. New agent kinds or hazard views need new markers there, not new meanings for existing colours.
+- Comparison `python -m eval.quick_compare` and `compare()` -> `ComparisonRow` / `Stat`, the methods
+  (`bfs`, `ucs`, `astar`, `static`), the ten columns and the seed convention (seeds `0 .. N-1`): see
+  `eval/quick_compare.txt`. It is the seed of the Phase 2 harness (DD-019); extend it, keep the column
+  meanings (DD-020: `replans` excludes the `no_plan` retries; DD-021: do not rank by `peak_congestion`).
+- Sample maps `tiny`, `campus`, `city_grid` and the stress map `city_grid_tight` (3 shelters of capacity
+  30 on the `city_grid` layout, DD-022): see `README.md` and `env/map_generator.txt`.
 
 ## Current status
 
@@ -122,8 +135,12 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
     `Environment` (hazard spread, movement and congestion rules), the world-view hook, the cost function
     and BFS/UCS/A* (`search/`), the Agent base class and the evacuee agent (`agents/`), the simulation
     engine and the scenario builder (`sim/`), and the metrics (`eval/metrics`). Everything runs headless:
-    `build_scenario(...).run()` returns a `RunResult`.
-  - Remaining: visualisation (`viz/`, from `Simulation.trace`), the entry-point script, `HANDOFF.md`.
+    `build_scenario(...).run()` returns a `RunResult`. Step 5 added the visualisation (`viz/animate`:
+    frames, animation, GIF, PNG), the command-line entry point (`python -m sim.run`), the multi-seed
+    comparison (`python -m eval.quick_compare`) and the `city_grid_tight` stress map. How to run all of
+    it: `README.md`.
+  - Remaining: `HANDOFF.md`. Open before the interface freeze: OI-003 (`RoadGraph.copy()` does not
+    keep neighbour order, so `build_scenario(graph)` and `build_scenario(path)` can differ on ties).
 - Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
   table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
   and the evaluation harness. The two baselines already exist as settings of the Phase 1 agent

@@ -28,6 +28,14 @@ CITY_GRID_ARGS: dict[str, Any] = dict(
     name="city_grid",
 )
 
+# The exact call that produced maps/city_grid_tight.json: city_grid's layout with shelters of
+# capacity 30, so that 100 agents cannot all fit (3 x 30 = 90).
+CITY_GRID_TIGHT_ARGS: dict[str, Any] = {
+    **CITY_GRID_ARGS,
+    "shelter_capacity": 30,
+    "name": "city_grid_tight",
+}
+
 
 def make(seed: int | np.random.Generator, **overrides: Any) -> dict[str, Any]:
     """Generate a 6x7 test grid and return it as a map dictionary."""
@@ -127,3 +135,29 @@ def test_generated_map_round_trips_through_json(tmp_path: Path) -> None:
 def test_city_grid_json_is_reproducible() -> None:
     generated = generate_grid_map(**CITY_GRID_ARGS)
     assert map_to_dict(generated) == map_to_dict(load_map(MAPS_DIR / "city_grid.json"))
+
+
+def test_city_grid_tight_json_is_reproducible() -> None:
+    generated = generate_grid_map(**CITY_GRID_TIGHT_ARGS)
+    assert map_to_dict(generated) == map_to_dict(load_map(MAPS_DIR / "city_grid_tight.json"))
+
+
+def test_city_grid_tight_loads_and_cannot_hold_100_agents() -> None:
+    g = load_map(MAPS_DIR / "city_grid_tight.json")
+    g.validate()
+    assert g.name == "city_grid_tight"
+    assert len(g.nodes()) == 100 and len(g.edges()) == 180
+    assert len(g.shelters()) == 3
+    assert sum(g.shelter_capacity(s) for s in g.shelters()) == 90
+    assert sorted(g.capacity(u, v) for u, v in g.edges()).count(2) == 10  # bottleneck roads
+
+
+def test_city_grid_tight_differs_from_city_grid_only_in_shelter_capacity() -> None:
+    tight = map_to_dict(load_map(MAPS_DIR / "city_grid_tight.json"))
+    loose = map_to_dict(load_map(MAPS_DIR / "city_grid.json"))
+    assert tight["edges"] == loose["edges"]
+
+    def without_capacity(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{k: v for k, v in n.items() if k != "capacity"} for n in nodes]
+
+    assert without_capacity(tight["nodes"]) == without_capacity(loose["nodes"])

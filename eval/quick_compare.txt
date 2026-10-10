@@ -1,0 +1,149 @@
+FILE:   eval/quick_compare.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+A quick multi-seed comparison of the Phase 1 methods on one map:
+
+    bfs      planner bfs,   replan=True
+    ucs      planner ucs,   replan=True
+    astar    planner astar, replan=True    (the independent-A* baseline)
+    static   planner astar, replan=False   (the static-route baseline)
+
+Every method is run on the seeds 0 .. N-1 (default 20). For a given seed all
+methods face the SAME fire and the SAME start nodes (sim/scenario.txt), so the
+columns are paired and differ only through the method.
+
+    venv/Scripts/python.exe -m eval.quick_compare --map city_grid_tight --agents 100 --seeds 20
+
+THIS IS THE SEED OF PHASE 2's EVALUATION HARNESS. The harness will keep the
+same loop - one scenario per (method, seed), a RunResult per run, aggregate into
+rows - and add the coordinated planner, more metrics, parameter sweeps,
+confidence intervals and plots. Phase 2 should extend METHODS / COLUMNS and
+ComparisonRow here (or move them to eval/harness.py) rather than start over.
+The rows are returned as data (compare()), the table is only a view of them.
+
+================================================================================
+THE TABLE
+================================================================================
+One row per method; each cell is  mean (std)  over the seeds, where std is the
+SAMPLE standard deviation (ddof = 1; 0.0 for a single seed). "-" means the
+metric was defined in none of the runs.
+
+  column      field / meaning
+  %evac       pct_evacuated
+  mean_t      mean_evacuation_time (arrived agents only; mean over the seeds
+              in which at least one agent arrived)
+  worst_t     worst_evacuation_time (same)
+  wait_steps  total_wait_steps
+  max_wait    max_waiting_agents
+  cap_viol    shelter_capacity_violations
+  replans     total_replan_events WITHOUT the "no_plan" retries: re-routings
+              caused by the world (road_blocked, off_plan)
+  no_plan     the "no_plan" retries alone (replans_by_reason["no_plan"])
+  stranded    n_stranded (at the end of the run)
+  nodes_exp   total_nodes_expanded
+
+Why the replan count excludes "no_plan": DD-020 in docs/design_decisions.md.
+peak_congestion is deliberately NOT a column: it is 1.0 in practically every
+run and cannot separate the methods (DD-021).
+
+Read evacuation times together with %evac (eval/metrics.txt): a method that
+evacuates fewer agents can show a lower mean time.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/graph.py (InvalidValueError, MapFormatError), env/hazard.py
+            (HazardType), eval/metrics.py (RunResult), sim/run.py
+            (int_at_least, map_argument, resolve_map_path), sim/scenario.py
+            (build_scenario); numpy (third party); argparse, dataclasses,
+            pathlib, sys (stdlib).
+USED BY:    tests/test_quick_compare.py. Planned: the Phase 2 harness.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants
+  METHODS  tuple of (label, planner name, replan flag), in table order.
+  COLUMNS  tuple of (ComparisonRow field, short header, long name), in order.
+
+--- class Stat   (frozen dataclass) ------------------------------------------------
+Stat(mean: float | None, std: float | None, n: int)
+  mean/std over the runs in which the metric is defined; n = how many; both
+  None when n == 0.
+
+--- class ComparisonRow   (frozen dataclass) ---------------------------------------
+ComparisonRow(method, planner, replan, n_seeds, pct_evacuated,
+              mean_evacuation_time, worst_evacuation_time, total_wait_steps,
+              max_waiting_agents, shelter_capacity_violations, replans,
+              no_plan_retries, n_stranded, total_nodes_expanded)
+  The metric fields are Stat objects. Compared by value, so two comparisons are
+  identical iff the lists of rows are equal.
+
+--- compare(map_path, n_agents: int, n_seeds: int = 20, *, hazard_type=FIRE,
+             n_ignitions: int = 1, max_steps: int = 300,
+             cutoff: int | None = None) -> list[ComparisonRow] -------------------
+Runs METHODS x seeds 0..n_seeds-1 and aggregates.
+  inputs:  map_path  path of a JSON map (str or Path); resolve a bare name with
+                     sim.run.resolve_map_path
+           n_agents  int >= 0
+           n_seeds   int >= 1
+  output:  one ComparisonRow per method, in METHODS order; deterministic
+  raises:  InvalidValueError (n_seeds, or anything build_scenario rejects),
+           MapFormatError, FileNotFoundError
+  side effects: reads the map file for every run; no output.
+  The map PATH is handed to build_scenario for every run (not a loaded graph),
+  so the numbers equal build_scenario("maps/<name>.json", ...).run() and the
+  CLI of sim/run.py (see OI-003).
+
+--- run_one(map_path, n_agents, seed, planner, replan, *, hazard_type, n_ignitions,
+             max_steps, cutoff) -> RunResult ------------------------------------
+One headless run (a thin build_scenario(...).run()).
+
+--- split_replans(result: RunResult) -> tuple[int, int] ----------------------------
+(replans, no_plan_retries): total_replan_events minus the "no_plan" count, and
+the "no_plan" count.
+
+--- format_table(rows) -> str -----------------------------------------------------
+The text table and legend.
+
+--- main(argv=None) -> int; build_parser() ----------------------------------------
+Command line: --map NAME|PATH (default campus), --agents N (default 50),
+--seeds N (default 20), --hazard fire|flood|earthquake, --ignitions K,
+--max-steps N, --cutoff N. Returns 0, or 2 for bad arguments (argparse's
+message on stderr, nothing run).
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m eval.quick_compare --map campus --agents 50 --seeds 20
+
+from eval.quick_compare import compare, format_table
+rows = compare("maps/city_grid_tight.json", 100, n_seeds=10)
+print(format_table(rows))
+print(rows[2].method, rows[2].shelter_capacity_violations.mean)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Only the Phase 1 methods; no coordinated planner, no shelter admission (all
+  shelters accept everybody, so cap_viol only counts how far the loads exceed
+  capacity).
+- Only means and sample standard deviations; no confidence intervals, no paired
+  tests. The distributions are skewed (a few seeds strand many agents), so the
+  std can exceed the mean; look at the per-seed values for those columns.
+- A run that strands agents lasts max_steps, and the stranded agents add a
+  "no_plan" retry every 5 timesteps each, so the no_plan column is dominated by
+  a few seeds.
+- One map, one hazard preset and one agent count per call; sweeps are Phase 2.
+- 4 methods x 20 seeds x 100 agents takes about 6 s on a laptop.
+- Seeds are the integers 0 .. N-1; there is no option for other seeds.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: compare, run_one, split_replans,
+                     format_table, main; METHODS, COLUMNS, Stat, ComparisonRow.

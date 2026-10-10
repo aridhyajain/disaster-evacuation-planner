@@ -47,4 +47,76 @@ pip install -r requirements.txt
 
 ## How to run
 
-TBD — will be filled in as each phase is completed (see `HANDOFF.md`).
+All commands are run from the repository root. Use the project virtual environment: activate it
+(see Setup) and type `python`, or call the interpreter directly: `venv/Scripts/python.exe` on
+Windows, `venv/bin/python` on macOS / Linux. The examples below use `python`.
+
+### Run the tests
+
+```bash
+python -m pytest
+```
+
+### A single run
+
+```bash
+python -m sim.run --map campus --agents 50 --seed 1
+```
+
+This builds the scenario (map, one fire, 50 evacuees at random start nodes), runs it, and prints the
+metrics: percentage evacuated, mean and worst evacuation time, waiting, shelter loads against capacity,
+capacity violations, replans and nodes expanded. The same seed always gives the same run.
+
+| Option | Meaning |
+|---|---|
+| `--map NAME\|PATH` | a map in `maps/` without `.json`, or a path (default `campus`) |
+| `--agents N`, `--seed S` | number of evacuees (default 50), scenario seed (default 0) |
+| `--planner bfs\|ucs\|astar` | route planner (default `astar`) |
+| `--static` | static-route baseline: agents never replan |
+| `--hazard fire\|flood\|earthquake` | hazard preset (default `fire`) |
+| `--ignitions K` | roads set on fire at the start (default 1) |
+| `--spread P`, `--growth G` | override the preset's spread probability / growth rate (0 to 1) |
+| `--max-steps N`, `--cutoff N` | run length (default 300); cutoff of the "evacuated before cutoff" metric |
+| `--animate` | open an interactive animation window |
+| `--gif PATH`, `--png PATH`, `--json PATH` | write a GIF, the final frame as PNG, the metrics as JSON |
+
+### Animation, GIF and pictures
+
+```bash
+python -m sim.run --map tiny --agents 10 --animate
+python -m sim.run --map city_grid_tight --agents 100 --seed 7 --gif outputs/tight_seed7.gif
+python -m sim.run --map campus --agents 50 --seed 1 --png outputs/campus_final.png --json outputs/campus.json
+```
+
+An interactive window opens only with `--animate`; the GIF, PNG and JSON options work without a display.
+Files go wherever you point them; `outputs/` is the conventional place (it is not tracked by git). Making
+a GIF takes about a third of a second per timestep of the run.
+
+What the picture shows: green squares are shelters (labelled with `load/capacity`, red when over
+capacity), blue triangles exits, grey dots intersections. Road width is proportional to capacity; roads
+turn from grey through orange to red as the hazard grows, and blocked roads are black and dashed.
+Agents are dots: blue = moving, orange = waiting, red = stranded; agents that have arrived are not drawn.
+
+### Quick comparison of the methods
+
+```bash
+python -m eval.quick_compare --map city_grid_tight --agents 100 --seeds 20
+```
+
+Runs `bfs`, `ucs`, `astar` and `static` (astar without replanning) on seeds 0 to 19 (the same fire and
+start nodes for every method on a given seed) and prints mean and standard deviation of: percentage
+evacuated, mean and worst evacuation time, wait steps, most agents waiting at once, shelter capacity
+violations, replans (the `no_plan` retries of stranded agents are a separate column), stranded agents
+and nodes expanded. This is the starting point of the Phase 2 evaluation harness.
+
+### Sample maps
+
+| Map | Size | What it is for |
+|---|---|---|
+| `tiny` | 8 nodes, 10 roads, 1 shelter (capacity 20), 1 exit | hand-checkable toy network with one bottleneck road (capacity 2) and one longer road; used by most tests and for a first look |
+| `campus` | 30 nodes, 49 roads, 2 shelters (60 and 200), 2 exits | a small named campus (admin, library, hostels, lab block, gym, ...) with a main-gate shelter and a large sports-ground shelter; evacuations finish in about 5 timesteps, so the fire rarely matters: an easy case |
+| `city_grid` | 10 x 10 grid, 180 roads, 3 corner shelters (60 each), 4 exits | medium city; 10 bottleneck roads of capacity 2 among roads of capacity 10; evacuations take about 20 timesteps and the fire interferes in roughly one seed in six |
+| `city_grid_tight` | same layout as `city_grid`, shelters of capacity 30 | stress map: 3 x 30 = 90 places for 100 agents, so capacity violations are certain; the dynamics are identical to `city_grid` while shelters accept everybody (Phase 1) |
+
+Maps are JSON files in `maps/`; the format is described in `env/graph.txt` and the grid maps are made
+with `env/map_generator.py`.

@@ -1,0 +1,77 @@
+FILE:   tests/test_run.py
+PHASE:  1 (step 5 - visualisation, entry point, quick comparison)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for sim/run.py. The command line is exercised through main(argv)
+(no subprocess), except for one test that runs `python -m sim.run`. The Agg
+backend is selected, and plt.show is stubbed wherever --animate is used, so no
+window ever opens.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_run.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: sim/run.py, sim/scenario.py, env/hazard.py; matplotlib; pytest;
+            maps/tiny.json, maps/campus.json, maps/city_grid.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constant:  SMALL = tiny map, 6 agents, seed 1, max 60 steps.
+
+Tests - running and printing
+  test_main_runs_on_tiny_and_prints_the_key_metrics   exit 0, every key line
+  test_the_printed_numbers_are_those_of_the_run       equals build_scenario(...)
+  test_main_is_deterministic
+
+Tests - outputs
+  test_json_png_and_gif_are_written_when_asked   exist, non-empty, signatures,
+                                                 JSON == RunResult.to_dict()
+  test_only_the_requested_outputs_are_written
+  test_no_window_without_animate                 plt.show must not be called
+  test_animate_opens_the_window                  show called once, one figure
+  test_zero_agents_still_writes_a_png            empty trace -> start state
+
+Tests - options
+  test_static_flag_is_the_static_route_baseline  == build_scenario(replan=False)
+  test_hazard_options_override_the_preset        flood, ignitions, spread,
+                                                 growth, planner, cutoff
+  test_the_map_can_be_a_path
+
+Tests - errors (exit code 2 unless noted; nothing run, usage on stderr)
+  test_bad_arguments_are_rejected_with_a_clear_message   14 parametrised cases
+  test_the_message_for_an_unknown_map_lists_the_available_maps
+  test_a_value_the_scenario_rejects_is_reported_not_raised   --ignitions 999
+  test_an_unwritable_output_gives_exit_code_1                exit 1
+  test_help_exits_with_zero
+
+Tests - map resolution
+  test_resolve_map_path_by_name_and_by_path   also from another cwd
+  test_resolve_map_path_unknown_raises
+  test_available_maps_lists_the_sample_maps
+
+Test - module entry
+  test_runs_as_a_module                       subprocess: python -m sim.run
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_run.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The interactive window is never actually shown; only the call to plt.show and
+  the creation of one pyplot figure are checked.
+- The subprocess test needs the venv's interpreter to be sys.executable (it is,
+  when pytest is run with venv/Scripts/python.exe -m pytest).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

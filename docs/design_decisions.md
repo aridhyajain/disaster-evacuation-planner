@@ -402,7 +402,137 @@ each API are in the per-file `.txt` docs.
   agent replans on what it BELIEVES is blocked.
 - **See:** `agents/evacuee.txt`, `sim/scenario.txt`, `eval/metrics.txt`.
 
+### DD-018 — What the visualisation colours mean
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Decision:** The pictures and GIFs produced by `viz/animate.py` use one fixed vocabulary:
+  - **Agents** (arrived agents are not drawn; they are counted in the shelter labels and the title):
+    **blue = moving** (on a road, drawn along it by `progress`), **orange = waiting** (at a node after
+    phase 4, i.e. it did not get onto a road because the road was full or blocked, or it chose
+    `Wait`), **red = stranded** (no route to any goal).
+  - **Roads:** line width proportional to capacity; colour **grey = no hazard**, then a blend from
+    **orange (just above 0) to red (level 1)** for hazardous but passable roads; **black and dashed =
+    blocked** (level >= `block_threshold`, no agent can enter).
+  - **Nodes:** green square = shelter, labelled with its id and `load/capacity` (red bold when the load
+    exceeds the capacity); blue triangle = exit; small grey dot = intersection.
+  - The title gives the timestep, the number of agents arrived / on a road / waiting / stranded and
+    the number of blocked roads.
+- **Why:** The same colour must mean the same state in every figure of the report. Waiting, stranded
+  and blocked are the three things a reader needs to see to judge an evacuation, so they get the
+  three strongest colours (orange, red, black). Hazard is drawn orange to red rather than as a grey
+  ramp so that even a freshly ignited road stands out against the grey network; its level is still
+  readable from the colour. Showing `load/capacity` on the shelter makes the capacity violations of
+  `city_grid_tight` visible without a table.
+- **Affects:** Phase 2: the shelter agent's closed or full shelters and the coordinated agents'
+  reserved paths need their own markers added to `viz/animate.py`; do not reuse these colours for
+  anything else. Phase 3: belief-based risk (agents' belief versus true hazard) will need a second,
+  clearly different encoding (for example transparency or a separate panel), because the colour of a
+  road here is always the TRUE hazard.
+- **See:** `viz/animate.txt`.
+
+### DD-019 — `eval/quick_compare.py` is the seed of Phase 2's evaluation harness
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Decision:** `python -m eval.quick_compare` runs `bfs`, `ucs`, `astar` (replanning) and `static`
+  (`astar` with `replan=False`) on one map for the seeds `0 .. N-1` (default 20) and reports mean and
+  sample standard deviation of ten columns. It returns its rows as data (`compare()` ->
+  `list[ComparisonRow]` of `Stat(mean, std, n)`), and the table is only a view of them. Every run
+  goes through `build_scenario(<map path>, ...)`, so a seed gives the same fire and the same start
+  nodes for every method (DD-015), and the result equals `python -m sim.run` with the same options.
+- **Why:** Phase 2 has to build a harness that runs the baselines and the coordinated planner on many
+  seeds. Writing the simple loop now, with the columns the report will need and a data-first API,
+  gives Phase 2 something to extend (more methods, more metrics, sweeps, confidence intervals,
+  plots) instead of a script to rewrite, and it already produces the first honest numbers for the
+  baselines.
+- **Affects:** Phase 2: extend `METHODS` / `COLUMNS` / `ComparisonRow` (or move them to
+  `eval/harness.py`), keep the seed convention (seeds `0 .. N-1`, one scenario per method and seed)
+  and keep passing the map path or an identical prepared environment (OI-003). Phase 3: the full
+  experiments add parameter sweeps on top of the same rows.
+- **See:** `eval/quick_compare.txt`, `sim/run.txt`.
+
+### DD-020 — The comparison counts replans without the `no_plan` retries
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Decision:** In `eval/quick_compare.py` the column `replans` is `total_replan_events` minus the
+  events with reason `"no_plan"`; the `"no_plan"` retries get their own column. `RunResult` itself is
+  unchanged: `total_replan_events` still includes them (DD-017), and `replans_by_reason` still lists
+  every reason.
+- **Why:** A `"no_plan"` event is the periodic retry of a stranded agent (every `retry_interval = 5`
+  timesteps), not a decision to re-route. One agent stranded for the whole run makes 60 of them, so
+  in the 20-seed run on `city_grid_tight` the `no_plan` retries (57 per run on average, std 255)
+  swamped the real re-routings (3 to 5 per run). A "number of replans" that is mostly a measure of
+  how many agents the fire cut off, multiplied by the run length, says nothing about how well a
+  method reacts to a changing world. Real re-routing (`road_blocked`, `off_plan`) is what a
+  replanning baseline is supposed to be compared on; stranding is already reported by `stranded`.
+- **Affects:** Phase 2: keep the two columns separate in the harness, and make sure that any new
+  trigger of the coordinated planner (reservation conflict, shelter closed) reports its own reason
+  string so that it lands in `replans`, not in `no_plan`. Phase 3: replans caused by a changed
+  belief are real re-routings and belong in `replans` too.
+- **See:** `eval/quick_compare.txt`, `eval/metrics.txt`, DD-017.
+
+### DD-021 — `peak_congestion` saturates at 1.0; compare methods on waiting and times
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Decision:** `peak_congestion` stays in `RunResult` with its definition (max over roads and
+  timesteps of `min(1, occupancy / capacity)`, DD-002), but it is not a column of the comparison
+  table and the reports should not use it to rank methods. The informative congestion metrics are
+  `total_wait_steps`, `max_waiting_agents`, `mean_congestion`, and the evacuation times.
+- **Why:** Capacity is a hard limit (DD-004), so occupancy never exceeds capacity and a road that is
+  full even once, in any timestep, scores exactly 1.0. Every sample map has roads of capacity 2, and
+  50 to 100 agents fill one of those some time during an evacuation. Measured over 4 methods x seeds
+  0-19: peak = 1.00 in 100 % of the 80 runs on `campus`, `city_grid` and `city_grid_tight` and in
+  94 % on `tiny`, so the metric is practically a constant. The same runs show what does vary: on
+  `city_grid` `total_wait_steps` ranges from 41 to 5917 and `mean_congestion` from 0.24 to 0.36.
+  Congestion in a hard-capacity model shows up as queueing, not as occupancy above capacity, so
+  waiting is the thing to count.
+- **Affects:** Phase 2: report `total_wait_steps` and `max_waiting_agents` (and the evacuation-time
+  tail) for the coordinated planner; its reservations should lower waiting, and peak congestion will
+  still read 1.0. If a bounded-and-informative congestion figure is wanted, add a fraction-of-time
+  metric (share of road-timesteps that are full) rather than a maximum. Phase 3: the experiments'
+  "peak congestion" plots would be flat lines; use the waiting metrics there.
+- **See:** `eval/metrics.txt`, DD-002, DD-004.
+
+### DD-022 — `city_grid_tight`: Phase 1 dynamics identical to `city_grid`, only the violations differ
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Decision:** `maps/city_grid_tight.json` is `city_grid` (same seed 42: same 100 nodes, 180 roads,
+  3 corner shelters, 4 exits, 10 bottleneck roads of capacity 2) with every shelter's capacity
+  lowered from 60 to 30. Three shelters hold 90, so 100 agents cannot all fit. It is the stress map
+  for shelter admission.
+- **Why:** Changing exactly one thing makes the effect of shelter capacity clean to attribute. In
+  Phase 1 shelters accept everybody (DD-014), so the dynamics of `city_grid` and `city_grid_tight`
+  are identical, run for run, and the maps differ only in `shelter_capacity_violations` (at least 10
+  agents beyond capacity whenever all 100 arrive). That is the intended baseline: the number the
+  coordinated planner of Phase 2 has to bring to zero.
+- **Affects:** Phase 2: with admission enforced (OI-002), 10 agents of a 100-agent run cannot be
+  sheltered on this map, so `pct_evacuated` is capped at 90 % there; evaluate it with that in mind
+  (or use 80 to 90 agents). Phase 3: use it for experiments on shelter capacity.
+- **See:** `env/map_generator.txt`, `tests/test_map_generator.py`.
+
 ## Open items
+
+### OI-003 — `RoadGraph.copy()` does not preserve neighbour order
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 5)
+- **Status:** open; not fixed in step 5 because `env/graph.py` is a Phase 1 interface that other code
+  and tests rely on; found while writing `sim/run.py`.
+- **Question:** `RoadGraph.copy()` uses `networkx.Graph.copy()`, which re-inserts the edges and so
+  lists the neighbours of some nodes in a different order from the original (13 of 30 nodes on
+  `campus.json`). The searches break ties between equal-cost routes by neighbour order, so
+  `build_scenario(path, ...)` and `build_scenario(load_map(path), ...)` (which copies the graph) can
+  choose different, equally good routes for the same seed: for `campus`, 30 agents, seed 3,
+  `mean_congestion` came out 0.2267 versus 0.2257 although every other metric was equal. Both are
+  deterministic, but they are not the same experiment. A fix would be to copy with
+  `copy.deepcopy(self._g)`, which keeps the order exactly (checked), or to make tie-breaking
+  independent of insertion order (for example sorted neighbours in the searches). Either changes some
+  existing results, so decide it deliberately.
+- **Workaround in use:** `sim/run.py` and `eval/quick_compare.py` always pass the map PATH to
+  `build_scenario`, so the CLI, the comparison table and `build_scenario("maps/x.json", ...)` agree.
+  Compare numbers only within one way of building scenarios.
+- **Why it matters / affects:** Phase 2: the harness must either pass paths or prepare one
+  environment and `Environment.copy()` it for every method, but not mix the two; copying an
+  environment for each method gives all methods the same neighbour order, which is fine. Phase 3: same.
+- **See:** `env/graph.txt`, `sim/scenario.txt`.
 
 ### OI-002 — Shelter admission in the engine
 
