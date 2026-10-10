@@ -1,0 +1,113 @@
+FILE:   tests/test_scenario.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for sim/scenario.py: build_scenario, spawn_agents and
+scenario_rngs, and the scenario-level guarantees - determinism, RNG isolation
+(the hazard history depends only on the seed) and the engine invariants on the
+sample maps under a spreading fire.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_scenario.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: sim/scenario.py, sim/engine.py, agents/base.py,
+            agents/evacuee.py, env/environment.py, env/graph.py,
+            env/hazard.py, eval/metrics.py, search/algorithms.py,
+            search/cost.py, search/world_view.py; numpy; pytest;
+            maps/tiny.json, maps/campus.json, maps/city_grid.json.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  FIRE                      HazardParams.for_type(HazardType.FIRE)
+  hazard_state(env)         {edge_key: hazard} for every road.
+  hazard_history(sim)       runs sim; hazard_state before the run and after
+                            every timestep.
+  env_alone(map, seed, n)   the same scenario's hazard history with NO agents
+                            and NO engine: only Environment.step().
+  start_nodes(sim)          the agents' nodes, by id.
+  fresh_env(map, seed)      FIRE environment on the hazard stream of seed.
+  traced_run(seed, **kw)    city_grid, 60 agents, 80 timesteps -> (RunResult,
+                            trace).
+
+Tests - scenario_rngs
+  test_scenario_rngs_are_reproducible_and_independent
+  test_scenario_rngs_reject_a_bad_seed
+
+Tests - spawn_agents
+  test_spawn_agents_basics                  ids 0..n-1, non-shelter nodes,
+                                            AT_NODE, own TrueWorldView each
+  test_spawn_agents_draws_with_replacement  500 agents on 7 nodes
+  test_spawn_agents_is_deterministic_and_makes_one_draw
+  test_spawn_agents_passes_the_agent_settings_on
+  test_spawn_agents_never_touches_the_environment_rng   and refuses env.rng
+  test_spawn_zero_agents_draws_nothing
+  test_spawn_agents_validation
+
+Tests - build_scenario
+  test_build_scenario_basics                config, agents, one road ignited
+  test_planner_names_map_to_the_search_functions
+  test_planners_mapping_is_read_only
+  test_settings_reach_the_agents_and_the_config
+  test_map_can_be_a_path_a_string_or_a_graph   a RoadGraph is copied, never
+                                            changed
+  test_explicit_ignition_edges_make_no_random_draw
+  test_random_ignitions                     0, 1, 3 roads
+  test_hazard_type_and_hazard_params        preset, and explicit params win
+  test_build_scenario_validation
+  test_zero_agents
+
+Tests - determinism
+  test_same_seed_gives_identical_result_and_trace   bfs, ucs, astar
+  test_different_seeds_give_different_runs
+  test_start_nodes_depend_only_on_the_seed  not on planner, replan, hazard
+                                            or cost settings
+
+Tests - RNG isolation
+  test_hazard_history_is_the_same_with_and_without_agents
+      (a) the full simulation (100 agents, city_grid) and the environment
+      stepped alone agree before the run and after EVERY timestep.
+  test_hazard_history_does_not_depend_on_the_planner_or_the_agents
+      (b) astar, bfs, ucs, replan=False, 10 instead of 100 agents and other
+      cost weights all see the agent-free history for as long as they run.
+  test_only_hazard_dynamics_advance_the_environment_rng
+      (c) the Generator state is recorded before and after every env.step():
+      nothing changes it in between (arrivals, planning, moving, metrics,
+      trace), and it follows exactly the state sequence of an agent-free copy.
+
+Tests - invariants on the sample maps
+  test_invariants_hold_across_seeded_scenarios
+      9 scenarios on campus and city_grid (several seeds, planners, replan
+      on and off, up to 150 agents, up to 6 ignitions). After every timestep:
+      no road above capacity, total occupancy == number of ON_EDGE agents,
+      arrivals never decrease; the engine's own checks run too. The batch as
+      a whole must contain wait steps, "road_blocked" replans, stranded
+      agents and arrivals, so the checks are not vacuous.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_scenario.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Several tests rely on particular seeds producing a fire that spreads and
+  traps or reroutes agents (seeds 6 and 7 on city_grid). They are
+  deterministic, but a numpy release that changes default_rng / SeedSequence
+  streams would require picking new seeds.
+- Determinism is checked within one process and one numpy version, not across
+  machines.
+- The whole file takes about 2 seconds; it is the slowest test file.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

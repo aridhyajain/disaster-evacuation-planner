@@ -42,9 +42,10 @@ DEPENDS ON: env/graph.py (RoadGraph, NodeId, InvalidValueError),
             search/world_view.py (WorldView); math, numbers, dataclasses,
             collections.abc, typing (stdlib).
 USED BY:    search/algorithms.py, tests/test_cost.py,
-            tests/test_algorithms.py.
-            Planned: Phase 2 space-time A* (must reuse edge_cost), agents,
-            metrics.
+            tests/test_algorithms.py, agents/evacuee.py and sim/scenario.py
+            (CostParams), tests/test_evacuee.py, tests/test_engine.py,
+            tests/test_scenario.py.
+            Planned: Phase 2 space-time A* (must reuse edge_cost).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -136,3 +137,6 @@ CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: CostParams, edge_cost, path_cost,
                      path_length.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     evacuee agent and the scenario builder. No behaviour
+                     change.

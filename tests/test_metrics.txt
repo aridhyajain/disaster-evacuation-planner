@@ -1,0 +1,87 @@
+FILE:   tests/test_metrics.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+pytest tests for eval/metrics.py. The MetricsCollector is first fed by hand
+(occupancy set directly on a graph, arrivals and waiting lists passed in) so
+that every RunResult field can be checked against a number computed on paper;
+then one complete run through the engine is compared field by field with a
+hand-worked timeline.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_metrics.py
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/metrics.py, agents/base.py, agents/evacuee.py,
+            env/environment.py, env/graph.py, env/hazard.py,
+            search/world_view.py, sim/engine.py; json, dataclasses (stdlib);
+            numpy; pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  STILL             hazards that never change on their own.
+  fork()            a - m, then m - s and m - t; capacities 4, 1, 1; shelter s
+                    holds 2, shelter t holds 1.
+  class FreeView    WorldView with nothing blocked.
+  class DummyAgent  Agent that does nothing; tests set status and counters.
+  dummies(n) -> list[DummyAgent]
+  collect(n=3, cutoff=3, **kwargs) -> (MetricsCollector, RoadGraph)
+
+Tests - the collector, fed by hand
+  test_empty_run                            every field of an empty result
+  test_run_without_agents                   percentages 0.0, no division by 0
+  test_congestion_peak_and_mean             0.75, 0.25, 1.0 -> peak 1.0, mean
+                                            over 3 occupied road-timesteps
+  test_congestion_saturates_at_one
+  test_peak_below_one
+  test_wait_steps_and_max_waiting           7 wait steps, at most 3 at once
+  test_evacuation_times_and_percentages     times 2, 3, 5 of 4 agents, cutoff
+                                            3: 75 %, 50 %, mean 10/3, worst 5
+  test_cutoff_boundary                      a time equal to the cutoff counts
+  test_shelter_loads_and_capacity_violations   3 in a shelter for 2 and 2 in
+                                            a shelter for 1 -> 2 violations
+  test_exposure_is_averaged_over_all_agents
+  test_planning_counters_are_summed_over_the_agents
+  test_stranded_count_reads_the_final_status
+  test_arrivals_and_exposure_are_copies
+  test_collector_validation
+
+Tests - RunResult
+  test_run_result_is_frozen_and_compared_by_value
+  test_to_dict_is_json_friendly             json round trip; returned dicts
+                                            are copies
+  test_to_dict_with_no_arrivals_has_nulls
+
+Test - a hand-checked run
+  test_hand_checked_scenario
+      3 agents, a - m (capacity 4, hazard 0.2), m - s (capacity 1, hazard
+      0.3), shelter capacity 2, cutoff 3. Timeline in the docstring. Expected:
+      times 2, 3, 4; 66.7 % before the cutoff; mean 3.0; worst 4; peak
+      congestion 1.0; mean congestion 0.9375; 3 wait steps; at most 2
+      waiting; load {s: 3}; 1 capacity violation; 3 plan calls; 0 replans; 6
+      nodes expanded (2.0 per search); mean exposure 0.5; 5 timesteps.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_metrics.py -v
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The hand-fed tests put occupancies on the graph that no simulation would
+  produce (above capacity); that is deliberate, to test the clipping.
+- Only one end-to-end scenario is checked field by field. Other engine
+  scenarios with known metrics are in tests/test_engine.py.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version.

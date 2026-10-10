@@ -96,17 +96,39 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
   `astar`, the `SearchResult` type (`path`, `cost`, `nodes_expanded`, `goal`) and the definition of
   `nodes_expanded`: see `search/algorithms.txt`. Blocked roads are unusable in planning. Any new planner
   (including Phase 2's space-time A*) reuses `edge_cost` and `WorldView` and returns a `SearchResult`.
+- `Agent` base class (`agent_id`, `node`, `status`, `mobility_class`, `view`, the planning counters; the
+  cycle `perceive(obs)` -> `decide()` -> `act()`), `AgentStatus`, `Observation` and the action types
+  `Action` / `Wait` / `Move`: see `agents/base.txt`. Extend by adding: new `Observation` fields need
+  defaults, new actions are new `Action` subclasses. An agent never changes the world; it returns an
+  action and the engine carries it out.
+- `EvacueeAgent` (planner, goals, `replan`, `retry_interval`, `needs_replan()` reasons, `ReplanRecord`):
+  see `agents/evacuee.txt`. Its `RoadGraph` reference is for static topology and road lengths only;
+  hazard, congestion and blocked roads come only from its `WorldView`. `planner=astar, replan=True` is
+  the independent-A* baseline, `replan=False` the static-route baseline.
+- `Simulation` (`step()`, `run(record_trace)`, `result()`, `done`, `trace`, `snapshot()`, `order_key`),
+  `SimConfig` (`max_steps`, `cutoff`, labels `seed` / `planner`), `StepSummary`, `StepSnapshot` and the
+  order of one timestep (arrivals, decide, act / move, exposure and metrics, hazards): see
+  `sim/engine.txt`. The timestep order, the occupancy timesteps of a crossing and the evacuation-time
+  definition are frozen (DD-012, DD-013).
+- `build_scenario`, `spawn_agents` and `scenario_rngs` (one seed, split with `SeedSequence(seed).spawn(2)`
+  into a hazard stream and an agent stream): see `sim/scenario.txt`.
+- `RunResult` (field names and their definitions, `to_dict()`) and `MetricsCollector`: see
+  `eval/metrics.txt`.
 
 ## Current status
 
 - Phase 1 (Aridhya): **in progress.**
   - Done: `env/graph` (road graph and JSON map loader), the grid map generator, the hazard model, the
     `Environment` (hazard spread, movement and congestion rules), the world-view hook, the cost function
-    and BFS/UCS/A* (`search/`).
-  - Remaining: Agent base class and evacuee agent, simulation engine, metrics, visualisation.
+    and BFS/UCS/A* (`search/`), the Agent base class and the evacuee agent (`agents/`), the simulation
+    engine and the scenario builder (`sim/`), and the metrics (`eval/metrics`). Everything runs headless:
+    `build_scenario(...).run()` returns a `RunResult`.
+  - Remaining: visualisation (`viz/`, from `Simulation.trace`), the entry-point script, `HANDOFF.md`.
 - Phase 2 (Ratul): not started. Space-time A* belongs here, not to Phase 1, and so do the reservation
   table, priority ordering, the shelter agent, replanning, the static-route and independent-A* baselines
-  and the evaluation harness.
+  and the evaluation harness. The two baselines already exist as settings of the Phase 1 agent
+  (`replan=False`; `planner="astar"` with `replan=True`), so Phase 2 only has to run them in the harness.
+  Open item OI-002 (shelter admission) is waiting for this phase.
 - Phase 3 (Tarun): not started. Bayesian network, likelihood weighting, responders, communication, the
   belief-based world view and the full experiments.
 

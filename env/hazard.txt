@@ -57,7 +57,9 @@ DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, InvalidValueError);
             collections.abc, typing (stdlib).
 USED BY:    env/environment.py, tests/test_hazard.py,
             tests/test_environment.py, tests/test_world_view.py,
-            tests/test_cost.py, tests/test_algorithms.py.
+            tests/test_cost.py, tests/test_algorithms.py, sim/scenario.py
+            (presets, ignite, ignite_random), tests/test_engine.py,
+            tests/test_metrics.py, tests/test_scenario.py.
             Planners see the hazard level and the blocked state through
             search/world_view.py (TrueWorldView), which goes through the
             Environment.
@@ -235,3 +237,5 @@ CHANGELOG
 2026-10-10  Aridhya  Documentation only (Phase 1 step 3): USED BY updated;
                      planners read hazard through the WorldView hook. No
                      behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     scenario builder and the new tests. No behaviour change.

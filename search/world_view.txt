@@ -41,9 +41,13 @@ DEPENDS ON / USED BY
 DEPENDS ON: env/environment.py (Environment), env/graph.py (InvalidValueError,
             NodeId); typing (stdlib).
 USED BY:    search/cost.py, search/algorithms.py, tests/test_world_view.py,
-            tests/test_cost.py, tests/test_algorithms.py.
-            Planned: agents (each agent holds a view), Phase 2 space-time A*,
-            Phase 3 BeliefWorldView (uncertainty/).
+            tests/test_cost.py, tests/test_algorithms.py, agents/base.py
+            (every agent holds a view), agents/evacuee.py, sim/scenario.py
+            (one TrueWorldView per agent), tests/test_evacuee.py,
+            tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py.
+            Planned: Phase 2 space-time A*, Phase 3 BeliefWorldView
+            (uncertainty/).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -135,3 +139,5 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-10  Aridhya  Initial version: WorldView protocol, TrueWorldView.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     agents and the scenario builder. No behaviour change.

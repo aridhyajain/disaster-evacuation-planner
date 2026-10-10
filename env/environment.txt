@@ -30,14 +30,18 @@ MOVEMENT AND TIME RULES   (read this first)
 7. step() advances the hazards only. It never moves agents and never changes
    occupancy.
 
-OPEN ITEM (to be settled by the simulation step, see docs/design_decisions.md):
-   the order of "leave" and "enter" within one timestep. If all leave_edge
-   calls of a timestep run before the enter_edge calls, an agent can take the
-   place of one that leaves in the same timestep; if they are interleaved per
-   agent, the result depends on agent order. The Environment does not decide
-   this: it just applies enter_edge / leave_edge in the order they are called.
-   Related and equally open: whether hazards advance before or after the
-   agents move within a timestep.
+ORDER WITHIN ONE TIMESTEP (settled by the simulation engine, DD-012 in
+docs/design_decisions.md; full description in sim/engine.txt):
+   1. arrivals: ALL leave_edge calls of the timestep,
+   2. the agents decide,   3. the agents move: all enter_edge calls,
+   4. exposure and metrics,   5. Environment.step() (hazards, then the clock).
+   So an agent can take the place of one that leaves in the same timestep, the
+   hazards advance AFTER the agents have moved, an agent that enters a road at
+   clock t with traversal time T counts toward its occupancy at t .. t+T-1,
+   and an agent on a road that becomes blocked finishes its crossing.
+   The Environment itself still takes no position: it applies enter_edge /
+   leave_edge in the order they are called. The order above is enforced by
+   sim/engine.py, which is the only caller during a simulation.
 
 ================================================================================
 PURPOSE
@@ -83,9 +87,11 @@ DEPENDS ON: env/graph.py (RoadGraph, EdgeKey, NodeId, RoadGraphError,
             (stdlib).
 USED BY:    tests/test_environment.py, search/world_view.py (TrueWorldView),
             tests/test_world_view.py, tests/test_cost.py,
-            tests/test_algorithms.py.
-            Planned: Phase 2 space-time A* (traversal_time), agents,
-            simulation engine, evaluation harness (copy), visualisation.
+            tests/test_algorithms.py, sim/engine.py, sim/scenario.py,
+            tests/test_engine.py, tests/test_metrics.py,
+            tests/test_scenario.py.
+            Planned: Phase 2 space-time A* (traversal_time), evaluation
+            harness (copy), visualisation.
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -204,8 +210,10 @@ report = env.step()            # StepReport(time=1, newly_ignited=..., newly_blo
 ================================================================================
 LIMITATIONS / KNOWN ISSUES
 ================================================================================
-- OPEN: leave/enter ordering within a timestep, and hazard-vs-movement
-  ordering, are left to the simulation engine (see the top of this file).
+- The leave/enter ordering within a timestep and the hazard-vs-movement
+  ordering are decided by the simulation engine, not here (see the top of
+  this file). Code that calls enter_edge / leave_edge / step directly must
+  keep that order itself.
 - The environment counts agents per road; it does not know which agent is
   where or how far along a road it is. The simulation engine tracks that.
 - Nothing stops code from changing env.graph directly (set_occupancy,
@@ -233,3 +241,7 @@ CHANGELOG
                      world" now points to the WorldView hook
                      (search/world_view.txt) instead of the "future
                      risk-provider hook"; USED BY updated. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): the open item on the
+                     order within a timestep is replaced by the order the
+                     simulation engine implements (DD-012); USED BY updated.
+                     No behaviour change.

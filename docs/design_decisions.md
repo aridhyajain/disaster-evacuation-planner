@@ -244,12 +244,182 @@ each API are in the per-file `.txt` docs.
   here. If the shared signature ever has to change, rule g applies (`HANDOFF.md` and the `.txt` docs).
 - **See:** `search/algorithms.txt`.
 
+### DD-012 — Order of one timestep (resolves OI-001)
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:** `Simulation.step()` simulates the timestep of clock value `t` in five phases, always in
+  this order:
+  1. **Arrivals.** Every agent on a road has one timestep less to go; those that reach 0 leave the road
+     (`env.leave_edge`) and stand at the far node. At a shelter the agent is ARRIVED.
+  2. **Decide.** Every AT_NODE or STRANDED agent, in acting order: `perceive(Observation)`, then
+     `decide()`. All agents decide before any agent moves.
+  3. **Act / move.** Every AT_NODE agent, in acting order: `act()`. A `Move` enters the road only if
+     `env.can_enter`; then the agent is ON_EDGE for `env.traversal_time(u, v)` timesteps. If the road is
+     full or blocked the agent stays at its node, and the timestep is one wait step for it.
+  4. **Exposure and metrics.** Every agent on a road (including those that just entered) adds the road's
+     current hazard to its exposure; the metrics record the timestep; the invariants are checked.
+  5. **Hazards.** `env.step()` advances the hazard and the clock to `t + 1`.
+
+  The answers to the questions of OI-001:
+  - **Leave before enter.** All `leave_edge` calls of a timestep come before any `enter_edge` call, so
+    capacity freed by an arrival is usable in the same timestep, and an agent that reaches a node may
+    enter its next road in the same timestep. Agent order matters only among agents that compete for the
+    last slots of the same road in phase 3.
+  - **Hazards advance after the agents move.** A road that becomes blocked in phase 5 of timestep `t` is
+    seen by the agents from timestep `t + 1`.
+  - **Occupancy.** An agent that enters a road at clock `t` with traversal time `T` counts toward its
+    occupancy in the timesteps `t, ..., t + T - 1` and is at the far node at clock `t + T`. The timestep
+    in which it leaves does **not** count.
+  - **Blocked while on the road.** An agent that is on a road when it becomes blocked is not removed and
+    does not turn back: it finishes the crossing in the normal time and accumulates the hazard as
+    exposure. No agent can enter a blocked road. Agents never die in Phase 1.
+  - **Acting order** is ascending `agent_id` unless `Simulation(order_key=...)` is given; the key is
+    evaluated once per timestep after the arrivals, ties are broken by `agent_id`.
+- **Why:** Leave-before-enter makes a full road behave like a queue with a steady flow instead of
+  stalling for a timestep at every hand-over, and it removes the dependence on agent order for
+  everything except genuine competition for one slot. Deciding for all agents before any moves means
+  every planner sees the same world in a timestep, so the comparison between planners is not affected by
+  who happened to plan first. Advancing the hazard last gives one unambiguous state per clock value: what
+  the agents plan against at clock `t` is exactly what the visualiser shows and the metrics record for
+  `t`. Letting agents finish a road that blocks under them avoids inventing casualty or turn-back rules
+  that the methodology does not define, while the exposure metric still shows the cost.
+- **Affects:** Phase 2: the reservation table must reserve `(road, t), ..., (road, t + T - 1)` for a
+  crossing that starts at `t`; a slot freed at `t + T` may be reserved by another agent for `t + T`.
+  Space-time A* moves from `(u, t)` to `(v, t + T)` and may leave `v` at `t + T` itself. Priority
+  ordering plugs in through `order_key`. A plan made at clock `t` cannot know about roads that block in
+  phase 5 of `t`; the replanning trigger fires at `t + 1` at the earliest. Phase 3: observations are
+  delivered in phase 2, so messages sent in timestep `t` can be delivered at `t + 1` at the earliest;
+  the communication bus needs its own phase (suggested: between 2 and 3, or after 4).
+- **See:** `sim/engine.txt`, `env/environment.txt`; `tests/test_engine.py`.
+
+### DD-013 — Time accounting: evacuation time, end of the run, cutoff
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:**
+  - The simulation clock is `Environment.time`; a `Simulation` needs a fresh environment (clock 0, no
+    occupancy).
+  - An agent's **evacuation time** is the clock value at the start of the timestep in which it became
+    ARRIVED. An agent that never waits has an evacuation time equal to the sum of the traversal times of
+    its roads. An agent that starts on a shelter has evacuation time 0.
+  - The run is **done** when every agent is ARRIVED or the clock reaches `max_steps`. STRANDED agents do
+    not end the run: they keep retrying until `max_steps`. The timesteps `0 .. max_steps - 1` are
+    simulated, so the latest possible evacuation time is `max_steps - 1`.
+  - The **cutoff** (`SimConfig.cutoff`, `None` = `max_steps`) only feeds the metric
+    `pct_evacuated_before_cutoff`: the share of agents with evacuation time `<= cutoff`. Agents are not
+    removed, stopped or marked at the cutoff.
+- **Why:** Tying the evacuation time to the arrival phase makes it independent of the acting order and
+  equal to what a reader would compute by hand from the path. Keeping the cutoff a pure metric means one
+  run can be evaluated against several cutoffs and the dynamics (queues, congestion) are not distorted by
+  agents disappearing.
+- **Affects:** Phase 2: the evaluation harness must compare methods with the same `max_steps` and
+  `cutoff`. Phase 3: "percentage evacuated before the cutoff" in the experiments is this metric; if the
+  boundary (`<=`) or a hazard-driven deadline is wanted instead, change it in `eval/metrics.py` and
+  record it here.
+- **See:** `sim/engine.txt`, `eval/metrics.txt`.
+
+### DD-014 — Phase 1 shelters accept everybody
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:** In Phase 1 an agent that reaches any shelter node is ARRIVED, whatever the shelter's
+  capacity. The metrics count the load of each shelter and report `shelter_capacity_violations` (agents
+  beyond capacity, summed over shelters). Nobody is turned away, and the agents do not look at shelter
+  capacity when they choose a goal.
+- **Why:** Shelter admission is the shelter agent's job (Phase 2). Counting violations now gives the
+  baselines a number that the coordinated planner is expected to bring to zero.
+- **Affects:** Phase 2: the shelter agent enforces admission, most simply by closing a full shelter
+  (leaving it out of `goals`, DD-009); see OI-002 for what the engine still has to decide. Phase 3: the
+  metric is part of the comparison tables.
+- **See:** `eval/metrics.txt`, `sim/engine.txt`.
+
+### DD-015 — One seed, two independent random streams
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:** A scenario has one integer seed. `numpy.random.SeedSequence(seed).spawn(2)` gives two
+  independent Generators: `env_rng`, owned by the `Environment` and used only for the hazard (initial
+  ignitions and spread), and `agent_rng`, used only to spawn the agents (`sim.scenario.scenario_rngs`).
+  The agents and the engine themselves are deterministic and draw nothing. With explicit
+  `ignition_edges` no draw is made for the ignition.
+- **Why:** This implements DD-005: the same seed gives the identical hazard history whatever the planner,
+  the replan flag, the cost weights or the number of agents, and the identical start nodes whatever the
+  planner or hazard settings. `spawn` gives statistically independent streams, which `seed` and `seed + 1`
+  would not guarantee.
+- **Affects:** Phase 2: the evaluation harness can either call `build_scenario` once per method with the
+  same seed, or prepare one environment and `copy()` it; both give the same fire. Phase 3: message loss
+  and sensor noise need further streams. Add them by spawning MORE children (`spawn(3)`, `spawn(4)`):
+  the first two children stay the same, so existing scenarios do not change. Never draw from `env_rng`.
+- **See:** `sim/scenario.txt`; `tests/test_scenario.py` (RNG isolation tests).
+
+### DD-016 — Agent interface: sensor / decision / actuator, topology-only graph reference
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:**
+  - Every agent subclasses `agents.base.Agent` and implements `perceive(obs)`, `decide()` and
+    `act() -> Action`. The engine calls perceive + decide for every AT_NODE or STRANDED agent, then act
+    for every AT_NODE agent. An agent never changes the world: it returns an `Action` (`Wait`,
+    `Move(target)`) and the engine carries it out or refuses it.
+  - The engine writes `agent.node` and the statuses AT_NODE / ON_EDGE / ARRIVED; an agent may only switch
+    itself between AT_NODE and STRANDED. The planning counters (`plan_calls`, `replan_events`,
+    `replans_by_reason`, `nodes_expanded_total`) live on the base class and are kept by the agent.
+  - `Observation(time, node)` and the action set are extended by ADDING: new observation fields must have
+    defaults, new actions are new `Action` subclasses.
+  - An agent holds a `RoadGraph` reference for **static topology and road lengths only**. Hazard,
+    congestion and blocked roads are read only through the agent's `WorldView`. Reading them from the
+    graph in agent code is a bug, even though in Phase 1 it would return the same values.
+- **Why:** The three methods are the classic agent cycle and give each later phase one obvious place to
+  extend (Phase 2: decide / act, Phase 3: perceive) without touching the engine. Keeping the world behind
+  the view is what lets Phase 3 replace ground truth by beliefs for agents exactly as DD-006 does for
+  the planners.
+- **Affects:** Phase 2: the coordinated agent is a subclass that overrides `decide` / `act`; priority
+  ordering uses `mobility_class` through `order_key`. Phase 3: adds observation fields and a `Broadcast`
+  action (plus the engine code that executes it), and may enforce the topology-only rule by handing
+  agents a proxy graph whose `hazard` / `occupancy` / `congestion` raise.
+- **See:** `agents/base.txt`, `agents/evacuee.txt`; `tests/test_evacuee.py` (`NoPeekGraph`).
+
+### DD-017 — Phase 1 replanning, stranded agents, and the two baselines that come for free
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Decision:**
+  - `EvacueeAgent.needs_replan()` returns the trigger or `None`: `"no_plan"`, `"off_plan"` (current node
+    not on the plan) or `"road_blocked"` (the NEXT road of the plan is blocked in the agent's view). A
+    full road is not a trigger: the agent queues.
+  - A search that finds no route makes the agent STRANDED; it calls the planner again every
+    `retry_interval` (default 5) timesteps and continues as soon as a route exists.
+  - Counting: `replan_events` is every planner call except the agent's first; the retries of a stranded
+    agent are replan events with reason `"no_plan"`.
+  - A **wait step** is one agent-timestep in which an AT_NODE agent did not get onto a road (Move refused
+    because the road was full or blocked, or the agent returned `Wait`). STRANDED agents are not waiting.
+  - **Independent-A\* baseline** = `EvacueeAgent` with `planner=astar, replan=True`
+    (`build_scenario(..., planner="astar")`). **Static-route baseline** = `replan=False`: the first
+    route is kept for ever, and at a blocked road the agent waits. The BFS and UCS baselines are
+    `planner="bfs"` / `"ucs"`.
+- **Why:** These are the minimum an agent needs to survive a spreading hazard (DD-008 requires a
+  fallback when the search returns no path), and expressing the baselines as flags of one agent class
+  guarantees that they differ from each other only in the intended respect.
+- **Affects:** Phase 2: the baselines exist already and need no new agent code, only the evaluation
+  harness; the proper replanning trigger (any road of the committed path blocked, reservation conflicts)
+  extends `needs_replan` in the coordinated agent and should keep reporting a reason string so that
+  `replans_by_reason` stays comparable. Phase 3: the triggers read the view, so with a belief view an
+  agent replans on what it BELIEVES is blocked.
+- **See:** `agents/evacuee.txt`, `sim/scenario.txt`, `eval/metrics.txt`.
+
 ## Open items
+
+### OI-002 — Shelter admission in the engine
+
+- **Date / author:** 2026-10-10, Aridhya (Phase 1, step 4)
+- **Status:** open; for Phase 2 (shelter agent).
+- **Question:** In Phase 1 arriving at any shelter node ends the journey (DD-014), also at a shelter the
+  agent only passes through on its way to another one, which can happen once `goals` is restricted to
+  the open shelters. Phase 2 has to decide what the engine does when an agent reaches a full or closed
+  shelter (refuse and let it replan, let it pass through, queue outside), and whether a shelter closes
+  on arrivals or on reservations.
+- **Why it matters / affects:** Phase 2 (shelter agent, `shelter_capacity_violations`), Phase 3
+  (experiments that vary the number of shelters).
 
 ### OI-001 — Order of "leave" and "enter" within one timestep
 
 - **Date / author:** 2026-10-10, Aridhya (Phase 1, step 2)
-- **Status:** open; to be decided when the simulation step is written (Phase 1, simulation engine).
+- **Status:** RESOLVED on 2026-10-10 by DD-012 (Phase 1, step 4). The original text is kept below.
 - **Question:** Within one timestep, do all agents that finish a road leave it (`leave_edge`) before any
   agent tries to enter (`enter_edge`), or are leave and enter interleaved agent by agent? With
   leave-then-enter, an agent can take the slot freed in the same timestep and a full road still lets a

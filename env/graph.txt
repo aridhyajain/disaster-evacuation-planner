@@ -53,8 +53,13 @@ USED BY:    env/map_generator.py, env/hazard.py, env/environment.py,
             tests/test_hazard.py, tests/test_environment.py,
             search/world_view.py, search/cost.py, search/algorithms.py,
             tests/test_world_view.py, tests/test_cost.py,
-            tests/test_algorithms.py.
-            Planned: agents, simulation engine.
+            tests/test_algorithms.py, agents/base.py, agents/evacuee.py,
+            sim/engine.py, sim/scenario.py, eval/metrics.py and their tests
+            (tests/test_agent_base.py, test_evacuee.py, test_engine.py,
+            test_scenario.py, test_metrics.py).
+            Agents use the graph for static topology and road lengths only
+            (agents/evacuee.txt); the engine and the metrics read the true
+            hazard and occupancy.
 NOTE:       search/ uses only topology and geometry from the graph (neighbors,
             length, euclidean, shelters, has_node). Hazard, occupancy and
             congestion reach the planners through a WorldView
@@ -327,3 +332,6 @@ CHANGELOG
                      hazard / congestion through a WorldView and that A* uses
                      the goal-set heuristic instead of
                      nearest_shelter_distance. No behaviour change.
+2026-10-10  Aridhya  Documentation only (Phase 1 step 4): USED BY lists the
+                     agents, the simulation engine, the scenario builder and
+                     the metrics. No behaviour change.

@@ -1,0 +1,199 @@
+FILE:   agents/evacuee.py
+PHASE:  1 (step 4 - agents, simulation engine, scenario builder, metrics)
+AUTHOR: Aridhya
+
+================================================================================
+WHERE THE AGENT READS THE WORLD   (read this first)
+================================================================================
+The agent holds TWO references and they are for different things:
+
+  graph  (RoadGraph)   STATIC topology and road lengths ONLY: which nodes are
+                       joined, how long the roads are, where the shelters are.
+                       It is only ever handed to the planner.
+  view   (WorldView)   EVERYTHING that changes: hazard (risk), congestion and
+                       blocked roads.
+
+READING graph.hazard / graph.occupancy / graph.congestion (or env.is_blocked)
+IN AGENT CODE IS A BUG. In Phase 1 the graph happens to be the true graph of
+the Environment, so such a read would return the truth and nothing would look
+wrong; in Phase 3 the agent no longer knows the truth and the same read would
+silently give it information it must not have. Phase 3 may ENFORCE this by
+handing agents a topology-only proxy of the graph (one whose hazard /
+occupancy / congestion raise). tests/test_evacuee.py already runs the agent on
+such a graph (NoPeekGraph).
+
+The agent is DETERMINISTIC and never uses a random number generator: the same
+observations and the same view always give the same actions.
+
+================================================================================
+PURPOSE
+================================================================================
+EvacueeAgent: a goal-based agent that plans a route to a shelter with the
+planner it is given and walks it one road at a time.
+
+  replan=True   (default) replans when its route stops being usable. With
+                planner=astar this is the INDEPENDENT-A* BASELINE of the
+                evaluation: every agent plans alone, on the current state of
+                the world, with no coordination.
+  replan=False  keeps the first route it finds for ever. This is the
+                STATIC-ROUTE BASELINE.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: agents/base.py (Agent, AgentStatus, Action, Move, Wait,
+            Observation), env/graph.py (RoadGraph, NodeId, InvalidValueError,
+            UnknownNodeError), search/algorithms.py (SearchFunction, astar),
+            search/cost.py (CostParams), search/world_view.py (WorldView);
+            collections.abc, dataclasses (stdlib).
+USED BY:    sim/scenario.py, tests/test_evacuee.py, tests/test_engine.py,
+            tests/test_metrics.py, tests/test_scenario.py.
+            Planned: Phase 2 coordinated agent (subclass), evaluation harness.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants:  REASON_NO_PLAN = "no_plan", REASON_OFF_PLAN = "off_plan",
+            REASON_ROAD_BLOCKED = "road_blocked"   (the replan triggers)
+
+--- class ReplanRecord   (frozen dataclass) ----------------------------------------
+ReplanRecord(time: int, node: NodeId, reason: str,
+             old_path: tuple[NodeId, ...] | None,
+             new_path: tuple[NodeId, ...] | None)
+  One replan event (a planner call other than the agent's first).
+  time      the clock when the planner was called
+  node      where the agent was
+  reason    "no_plan", "off_plan" or "road_blocked"
+  old_path  the COMPLETE plan that was dropped, from the node where it was
+            made (so it may start before `node`); None if there was no plan
+  new_path  the new plan, starting at `node`; None if no route was found
+
+--- class EvacueeAgent(Agent) ------------------------------------------------------
+EvacueeAgent(agent_id: int, start_node: NodeId, graph: RoadGraph,
+             view: WorldView, planner: SearchFunction = astar,
+             params: CostParams = CostParams(),
+             goals: Iterable[NodeId] | None = None, replan: bool = True,
+             mobility_class: int = 0, retry_interval: int = 5)
+  inputs:  agent_id        int >= 0, unique
+           start_node      a node of graph
+           graph           static topology and lengths ONLY (see the top)
+           view            the agent's WorldView
+           planner         any function with the shared search signature
+                           fn(graph, start, goals, view, params) -> SearchResult
+                           (bfs, ucs, astar)
+           params          cost weights passed to the planner
+           goals           nodes the agent may evacuate to (duplicates
+                           removed); None = all shelters
+           replan          see PURPOSE
+           mobility_class  0 or 1 (Phase 2)
+           retry_interval  int >= 1: a stranded agent calls the planner again
+                           every this many timesteps
+  raises:  InvalidValueError  wrong type or range for any argument; goals is
+                              a str or empty
+           UnknownNodeError   start_node or a goal is not in graph
+  side effects: none (no planner call is made in the constructor).
+
+Read-only properties:
+  graph, planner, params, goals (tuple or None), replan, retry_interval
+  time -> int                 the clock of the latest observation (0 before)
+  plan -> tuple | None        the current plan: node ids from the node where
+                              it was made to its goal; None if there is none
+  next_node -> NodeId | None  the node after the current one on the plan; None
+                              without a plan, off the plan, or at its end
+Attributes (in addition to those of Agent, agents/base.txt):
+  failed_plan_calls: int          planner calls that found no route
+  replan_log: list[ReplanRecord]  one record per replan event, oldest first
+
+perceive(obs: Observation) -> None
+  Stores obs.time and sets node = obs.node. Nothing else in Phase 1.
+  side effects: changes time and node only.
+
+needs_replan() -> str | None
+  Why the planner should be called now, or None. Checked in this order:
+    "no_plan"       the agent has no plan (it never planned, or its last
+                    search found no route)
+    "off_plan"      its current node is not on the plan
+    "road_blocked"  the NEXT road of the plan is blocked according to the view
+                    (only the next road: a blocked road further ahead is not
+                    a trigger until the agent stands in front of it)
+  With replan=False only "no_plan" is ever returned.
+  NOT a trigger: a road that is merely full. The agent waits for it.
+  side effects: none (reads the view).
+
+decide() -> None
+  If the agent is AT_NODE or STRANDED and needs_replan() gives a reason, calls
+  the planner from the current node. A STRANDED agent is throttled: it calls
+  the planner only when at least retry_interval timesteps have passed since
+  its last failed search (failed at clock t -> next calls at t + k *
+  retry_interval).
+    route found     plan = the path, status = AT_NODE
+    no route        plan = None, status = STRANDED
+  side effects: plan, status, counters, replan_log. Never touches the world.
+
+act() -> Action
+  Move(next_node) if the agent is AT_NODE, has a next node on its plan, and
+  the view does not say that road is blocked; otherwise Wait().
+  A replanning agent never gets as far as the blocked-road case (it replanned
+  in decide); the static agent does, and waits there until the road reopens.
+  The agent does NOT check whether the road is full: it asks for it and the
+  engine refuses if there is no room.
+  side effects: none.
+
+COUNTERS (read by eval/metrics.py)
+  plan_calls            every planner call
+  replan_events         every planner call EXCEPT the agent's first. So
+                        replan_events == max(0, plan_calls - 1), and the
+                        initial plan is not a replan.
+  replans_by_reason     replan_events split by needs_replan() reason; the
+                        values add up to replan_events. A STRANDED agent's
+                        retries are replan events with reason "no_plan"
+                        (also for a static agent that has not found its one
+                        route yet).
+  nodes_expanded_total  SearchResult.nodes_expanded summed over all calls,
+                        failed ones included
+  failed_plan_calls     calls that returned no path
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from agents.evacuee import EvacueeAgent
+from agents.base import Observation
+from search.world_view import TrueWorldView
+
+agent = EvacueeAgent(0, "library_exit", env.graph, TrueWorldView(env))
+agent.perceive(Observation(time=env.time, node=agent.node))
+agent.decide()                      # plans with astar
+print(agent.plan, agent.act())      # (..., 'shelter_main_gate')  Move(target=...)
+static = EvacueeAgent(1, "hostel_exit", env.graph, TrueWorldView(env), replan=False)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The graph reference is topology-only BY CONVENTION. Nothing in Phase 1
+  stops a subclass from reading graph.hazard; see the top of this file.
+- "road_blocked" looks at the next road only, so an agent walks up to a road
+  that became blocked after it planned and only then turns round. Looking at
+  the whole remaining path is Phase 2's replanning trigger.
+- No replanning for congestion: the agent queues at a full road for as long
+  as it takes, even if a free detour exists. Its plan did take the congestion
+  at PLANNING time into account (alpha in the cost function).
+- The plan is made against the world as the view shows it at that moment; it
+  does not anticipate hazard spread or other agents' routes.
+- replan=False still retries until it has found its FIRST route (it can only
+  be without one if no route existed when it first planned, e.g. an
+  earthquake that blocks roads at clock 0). After that it never plans again.
+- A static agent whose next road is blocked waits there for ever (AT_NODE,
+  not STRANDED), and every such timestep is counted as a wait step.
+- If a goal is not a shelter the agent stops there and waits; the engine only
+  marks agents ARRIVED at shelter nodes (sim/engine.txt).
+- The position on the plan is found with plan.index(node), which assumes a
+  plan without repeated nodes (true for bfs / ucs / astar). Phase 2's
+  space-time plans repeat nodes to express waiting and need their own
+  bookkeeping in the subclass.
+- replan_log grows by one record per replan event; an agent stranded for a
+  whole run of 300 timesteps adds about 300 / retry_interval records.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-10  Aridhya  Initial version: EvacueeAgent, ReplanRecord.
