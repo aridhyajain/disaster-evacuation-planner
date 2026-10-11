@@ -16,7 +16,12 @@ is always these five phases in this order:
     5. HAZARDS    ``env.step()`` advances the hazard and the clock to ``t + 1``.
 
 The engine never draws random numbers: the only thing that advances ``env.rng`` is the
-``env.step()`` of phase 5.
+``env.step()`` of phase 5. With ``Simulation(sensing=...)`` (Phase 3 addendum, DD-039) the
+sensors are read and the shared belief is updated at the start of phase 2, from the sensing
+object's own Generators.
+
+Only agents with ``counts_as_evacuee`` (every agent except the responders) can be ARRIVED, end
+the run and appear in the ``RunResult`` (DD-038).
 
 Full reference documentation, including the exact time accounting: ``sim/engine.txt``.
 """
@@ -32,6 +37,7 @@ from agents.shelter import ShelterRegistry
 from env.environment import Environment, StepReport
 from env.graph import EdgeKey, InvalidValueError, NodeId, NodeType, edge_key
 from eval.metrics import MetricsCollector, RunResult
+from uncertainty.sensing import BeliefSensing
 
 
 class SimulationError(Exception):
@@ -173,6 +179,7 @@ class Simulation:
         order_key: Callable[[Agent], Any] | None = None,
         shelters: ShelterRegistry | None = None,
         comms: Any = None,
+        sensing: BeliefSensing | None = None,
     ) -> None:
         """Set up a run.
 
@@ -192,6 +199,12 @@ class Simulation:
                 standing at a shelter node is ARRIVED only if ``shelters.admits`` it; the
                 admission is recorded in the registry. Every agent must then have
                 ``supports_shelter_admission`` True.
+            comms: The communication bus (Phase 3), or ``None``.
+            sensing: Noisy road sensors and the belief update (Phase 3 addendum, DD-039).
+                ``None`` (the default) means no sensor report is ever produced. With a
+                ``BeliefSensing``, ``sensing.observe(env)`` is called once per timestep at the
+                start of phase 2 and its reports are handed to every agent as
+                ``Observation.sensor_reports``.
 
         Raises:
             InvalidValueError: If an argument has the wrong type, the environment is not
@@ -215,6 +228,8 @@ class Simulation:
                     "the shelter registry must have exactly one shelter agent per shelter "
                     f"node of map {env.graph.name!r}"
                 )
+        if sensing is not None and not isinstance(sensing, BeliefSensing):
+            raise InvalidValueError(f"sensing must be None or a BeliefSensing, got {sensing!r}")
         if env.time != 0:
             raise InvalidValueError(
                 f"the simulation clock starts at 0, but the environment is at time {env.time}"
@@ -247,19 +262,27 @@ class Simulation:
 
         self._env = env
         self._agents: tuple[Agent, ...] = tuple(agent_list)
+        # The agents that evacuate (DD-038): everybody except the responders.
+        self._evacuees: tuple[Agent, ...] = tuple(a for a in agent_list if a.counts_as_evacuee)
+        self._evacuee_ids = frozenset(agent.agent_id for agent in self._evacuees)
         self._config = config
         self._order_key = order_key
         self._shelters = shelters
         self._comms = comms
+        self._sensing = sensing
         self._transit: dict[int, _Transit] = {}
         self._metrics = MetricsCollector(
-            graph, ids, config.effective_cutoff, seed=config.seed, planner=config.planner
+            graph,
+            [agent.agent_id for agent in self._evacuees],
+            config.effective_cutoff,
+            seed=config.seed,
+            planner=config.planner,
         )
         self._trace: list[StepSnapshot] = []
         self.record_trace: bool = False
 
         if shelters is None:
-            for agent in self._agents:
+            for agent in self._evacuees:
                 if graph.node_type(agent.node) is NodeType.SHELTER:
                     agent.status = AgentStatus.ARRIVED
                     self._metrics.record_arrival(agent.agent_id, 0, agent.node)
@@ -277,6 +300,11 @@ class Simulation:
     def agents(self) -> tuple[Agent, ...]:
         """All agents, by ascending ``agent_id``."""
         return self._agents
+
+    @property
+    def evacuees(self) -> tuple[Agent, ...]:
+        """The agents with ``counts_as_evacuee``, by ascending ``agent_id`` (DD-038)."""
+        return self._evacuees
 
     @property
     def config(self) -> SimConfig:
@@ -299,18 +327,26 @@ class Simulation:
         return self._comms
 
     @property
+    def sensing(self) -> BeliefSensing | None:
+        """The sensors and belief update of this run, or ``None`` (no sensor reports)."""
+        return self._sensing
+
+    @property
     def time(self) -> int:
         """The simulation clock (``env.time``): the number of timesteps simulated so far."""
         return self._env.time
 
     @property
     def done(self) -> bool:
-        """True when every agent is ARRIVED or the clock has reached ``max_steps``.
+        """True when every evacuee is ARRIVED or the clock has reached ``max_steps``.
 
-        STRANDED agents do not end the run: they keep retrying until ``max_steps``.
+        STRANDED agents do not end the run: they keep retrying until ``max_steps``. Agents
+        that are not evacuees (responders) are not waited for (DD-038); a run that has no
+        evacuee at all but other agents lasts until ``max_steps``.
         """
+        waited_for = self._evacuees if self._evacuees else self._agents
         return self._env.time >= self._config.max_steps or all(
-            agent.status is AgentStatus.ARRIVED for agent in self._agents
+            agent.status is AgentStatus.ARRIVED for agent in waited_for
         )
 
     @property
@@ -333,8 +369,8 @@ class Simulation:
         return self.result()
 
     def result(self) -> RunResult:
-        """The ``RunResult`` of the timesteps simulated so far."""
-        return self._metrics.result(self._agents)
+        """The ``RunResult`` of the timesteps simulated so far (the evacuees only, DD-038)."""
+        return self._metrics.result(self._evacuees)
 
     def step(self) -> StepSummary:
         """Simulate one timestep (the five phases of the module docstring).
@@ -363,7 +399,11 @@ class Simulation:
             env.leave_edge(transit.origin, transit.target)
             del self._transit[agent.agent_id]
             agent.node = transit.target
-            if self._shelters is None and graph.node_type(transit.target) is NodeType.SHELTER:
+            if (
+                self._shelters is None
+                and agent.counts_as_evacuee
+                and graph.node_type(transit.target) is NodeType.SHELTER
+            ):
                 agent.status = AgentStatus.ARRIVED
                 self._metrics.record_arrival(agent.agent_id, now, transit.target)
                 arrived.append(agent.agent_id)
@@ -377,6 +417,9 @@ class Simulation:
         # 2. DECIDE: everyone plans against the same state, before anyone moves.
         if self._comms is not None:
             self._comms.advance_step()
+        # Sensors are read and the shared belief is updated before the acting order is
+        # computed, so the order and every plan of this timestep use the same belief.
+        sensor_reports = () if self._sensing is None else self._sensing.observe(env)
         order = self._acting_order()
         for agent in order:
             if agent.status in (AgentStatus.AT_NODE, AgentStatus.STRANDED):
@@ -385,7 +428,14 @@ class Simulation:
                     messages = tuple(
                         self._comms.receive_for_node(agent.node, recipient_id=agent.agent_id)
                     )
-                agent.perceive(Observation(time=now, node=agent.node, messages=messages))
+                agent.perceive(
+                    Observation(
+                        time=now,
+                        node=agent.node,
+                        sensor_reports=sensor_reports,
+                        messages=messages,
+                    )
+                )
                 agent.decide()
         stranded = tuple(
             agent.agent_id for agent in self._agents if agent.status is AgentStatus.STRANDED
@@ -444,11 +494,11 @@ class Simulation:
         # 4. EXPOSURE and METRICS
         for agent in self._agents:
             transit = self._transit.get(agent.agent_id)
-            if transit is not None:
+            if transit is not None and agent.counts_as_evacuee:
                 self._metrics.record_exposure(
                     agent.agent_id, graph.hazard(transit.origin, transit.target)
                 )
-        self._metrics.record_step(waiting)
+        self._metrics.record_step([i for i in waiting if i in self._evacuee_ids])
         self._check_invariants()
         if self.record_trace:
             self._trace.append(self.snapshot())
@@ -504,7 +554,7 @@ class Simulation:
         shelters = self._shelters
         assert shelters is not None
         admitted: list[int] = []
-        for agent in self._agents:
+        for agent in self._evacuees:
             if agent.status is not AgentStatus.AT_NODE or not shelters.is_shelter(agent.node):
                 continue
             if shelters.admits(agent.agent_id, agent.node):

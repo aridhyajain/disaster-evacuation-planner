@@ -135,9 +135,15 @@ class Agent(ABC):
     Class attribute ``supports_shelter_admission`` (Phase 2, DD-027): False here. A subclass
     sets it to True if it copes with a shelter that refuses it (it must replan rather than
     wait at the shelter for ever). ``Simulation(shelters=...)`` accepts only such agents.
+
+    Class attribute ``counts_as_evacuee`` (Phase 3 addendum, DD-038): True here. An agent
+    class whose job is not to reach a shelter (the responder) sets it to False; the engine
+    then never marks it ARRIVED, does not wait for it to end the run and leaves it out of the
+    ``RunResult``.
     """
 
     supports_shelter_admission: ClassVar[bool] = False
+    counts_as_evacuee: ClassVar[bool] = True
 
     def __init__(
         self, agent_id: int, node: NodeId, view: WorldView, mobility_class: int = 0

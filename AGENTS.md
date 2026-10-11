@@ -151,6 +151,20 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
     ten columns and meanings plus `exposure`, `mean_cong`; methods `bfs`, `ucs`, `astar`, `static`,
     `coordinated`); `quick_compare` itself is unchanged (DD-030).
   - No new `Action` type in Phase 2 (DD-031).
+- Phase 3 addendum (details in `HANDOFF.md`, Phase 3, section 5):
+  - `Agent.counts_as_evacuee` (class attribute, `True`; `False` for `ResponderAgent`): only
+    evacuees can be ARRIVED, end a run and appear in a `RunResult` (DD-038). A new kind of agent
+    that does not evacuate sets it to `False`.
+  - `build_scenario(..., sensor_noise=None)`: `None` gives exactly the scenario without sensors;
+    a number in [0, 0.5] means `sensor_true_positive = 1 - noise`, `sensor_false_positive = noise`
+    and needs `belief_view=True` (DD-039). Streams `sensor_rng(seed)` = child 5 and
+    `inference_rng(seed)` = child 6; further streams: children 7, 8, ...
+  - `Simulation(sensing=None)` and `BeliefSensing` / `SensorNetwork` / `BeliefTracker`
+    (`uncertainty/sensing.txt`): the sensors are read and the ONE shared belief is updated at the
+    start of phase 2; the reports reach the agents as `Observation.sensor_reports`.
+  - Experiments `python -m eval.experiments` (`eval/experiments.txt`): the sweeps, their values,
+    the metrics and the definition of the belief accuracy (DD-040, DD-041). Results are published
+    to `docs/results/` only by `--publish`; do not edit that folder by hand.
 - Sample maps `tiny`, `campus`, `city_grid` and the two stress maps on the `city_grid` layout (DD-024):
   `city_grid_tight` (3 shelters of capacity 35 = 105 places: 100 agents fit, but not in the nearest
   shelters) and `city_grid_overfull` (3 x 30 = 90 places: 100 agents cannot all fit). See `README.md` and
@@ -182,9 +196,27 @@ Details live in the per-file `.txt` docs; do not duplicate them here.
     scenarios. Decisions DD-025 to DD-031. 950 tests.
   - Result on the target map (`city_grid_tight`, 100 agents, seeds 0-19): 0.0 capacity violations
     (independent A*: 6.2) with 99.4 % evacuated (99.0 %).
-- Phase 3 (Tarun): not started. Bayesian network, likelihood weighting, responders, communication, the
-  belief-based world view and the full experiments (extension points in `HANDOFF.md`, Phase 2,
-  section 4).
+- Phase 3 (Tarun): **complete; handed over in `HANDOFF.md` (Phase 3).**
+  - Done: the Bayesian network with likelihood weighting (`uncertainty/bayes_net`), the
+    `BeliefWorldView` (`search/world_view`), the communication bus (`comms/bus`), the responder
+    agent and the `Broadcast` / `ClearRoad` actions (`agents/responder`, `agents/base`), belief
+    accuracy metrics (`eval/belief_metrics`) and the harness methods `belief` and `responder`.
+    Decisions DD-032 to DD-037.
+- Phase 3 addendum, the full experiments (Aridhya): **complete on branch `phase-3-experiments`;
+  handed over in `HANDOFF.md` (Phase 3, section 5).**
+  - Done: `python -m eval.experiments` (`eval/experiments`): sweeps over agent count, hazard
+    spread rate, map size and sensor noise, seeds 0-19, with JSON, CSV and PNG plots; the
+    published results in `docs/results/`. Road sensors and the belief update
+    (`uncertainty/sensing`), switched on by `build_scenario(..., sensor_noise=x)`: before it
+    nothing ever updated a belief view. Bug fix: responders are no longer counted as evacuees
+    (DD-038). Decisions DD-038 to DD-041. 1045 tests.
+  - Result: coordination removes shelter overfilling and queueing at every scale tested;
+    sensor noise lowers belief accuracy (F1 1.00 at noise 0, 0.04 at noise 0.4) but changes the
+    share evacuated by less than one standard deviation. Details and limitations:
+    `HANDOFF.md` and `docs/results/README.md`.
+  - Still open: OI-005 (the harness runs `belief` and `responder` without sensors) and OI-006
+    (one shared belief, no perception radius, the bus carries no evidence, responders chase raw
+    sensor reports, no belief-based coordinated method). OI-004 is unchanged.
 
 ## Architecture summary (methodology section 9)
 

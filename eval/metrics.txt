@@ -20,7 +20,11 @@ DEFINITIONS OF EVERY RunResult FIELD
 ================================================================================
 Time is in timesteps. "Arrived" = reached a shelter node (sim/engine.txt).
 
-n_agents                     number of agents in the run
+n_agents                     number of agents in the run. With responders
+                             (Phase 3) these are the EVACUEES only: the
+                             engine gives the collector the agents with
+                             counts_as_evacuee, and every field below is
+                             about them (DD-038).
 n_arrived                    agents that reached a shelter
 n_stranded                   agents whose status is STRANDED when the result
                              is built (at the end of the run). An agent that
@@ -206,3 +210,6 @@ CHANGELOG
 2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
                      modules; 'Planned' notes replaced by what Phase 2 built.
                      No behaviour change in this file's module.
+2026-10-12  Aridhya  Documentation only (Phase 3 addendum, DD-038): the engine
+                     feeds the collector with the evacuees only, so a RunResult
+                     does not count responders. No change in this file's module.

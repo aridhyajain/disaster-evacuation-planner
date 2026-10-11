@@ -1,0 +1,217 @@
+FILE:   uncertainty/sensing.py
+PHASE:  3 addendum (experiments: sensor noise)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The missing link between the true road state and the BeliefWorldView. Until
+this module existed nothing ever produced a SensorReport and nothing ever
+called BeliefWorldView.set_risk, so a belief-based agent believed "risk 0.05,
+nothing blocked" for the whole run (see DD-039). This module provides:
+
+  SensorNetwork   one noisy blocked / not-blocked sensor on every road
+  BeliefTracker   a Bayes filter per road that turns the reports of each
+                  timestep into P(blocked), using RoadBeliefNetwork (its prior
+                  with the hazard-spread term and its likelihood weighting)
+  BeliefSensing   the two together: what Simulation(sensing=...) calls once
+                  per timestep
+  noise_params    "sensor noise" -> BayesNetParams
+
+    true state --(SensorNetwork.sense)--> SensorReports
+               --(BeliefTracker.update)--> BeliefWorldView.set_risk
+
+It is switched on by build_scenario(..., belief_view=True, sensor_noise=x).
+Without sensor_noise nothing here is created and every scenario is exactly as
+before.
+
+ONE SHARED BELIEF: build_scenario gives every agent of a belief run the same
+BeliefWorldView, and this module keeps that one view up to date (a fusion
+centre). It is the limit of the methodology's communication model in which
+every report reaches every agent. Per-agent beliefs, a perception radius and
+direct observation are NOT modelled (see LIMITATIONS).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: env/environment.py (Environment.is_blocked: the truth, read by the
+            sensors only), env/graph.py (RoadGraph, edge_key, EdgeKey, NodeId,
+            InvalidValueError), env/hazard.py (HazardType),
+            search/world_view.py (BeliefWorldView), uncertainty/bayes_net.py
+            (BayesNetParams, RoadBeliefNetwork, SensorReport); numpy;
+            dataclasses, math, numbers (stdlib).
+USED BY:    sim/engine.py (Simulation(sensing=...): BeliefSensing.observe),
+            sim/scenario.py (build_scenario(..., sensor_noise=...)),
+            tests/test_sensing.py.
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants
+  MAX_SENSOR_NOISE = 0.5     the largest noise accepted (a report then carries
+                             no information)
+  DEFAULT_LW_SAMPLES = 500   likelihood-weighting particles per road and update
+
+--- noise_params(noise: float, base: BayesNetParams = BayesNetParams())
+        -> BayesNetParams ----------------------------------------------------
+THE DEFINITION OF SENSOR NOISE (DD-039): the probability that a sensor gives
+the wrong answer, whatever the true state:
+    sensor_true_positive  = 1 - noise
+    sensor_false_positive = noise
+All other fields (prior_blocked, spread_boost, responder rates) come from base.
+  inputs:  noise - number in [0, 0.5]; 0 = perfect sensors, 0.5 = useless
+           base  - the parameters to start from
+  output:  a new BayesNetParams
+  raises:  InvalidValueError for noise outside [0, 0.5] (also bool, nan) or a
+           base that is not a BayesNetParams
+  side effects: none
+
+--- class SensorNetwork --------------------------------------------------------
+SensorNetwork(graph: RoadGraph, rng: Generator, true_positive: float,
+              false_positive: float)
+  One sensor per road of graph.
+  inputs:  graph - the road graph (only its list of roads is read, once)
+           rng   - the SENSOR Generator (sim.scenario.sensor_rng(seed))
+           true_positive  - P(report blocked | road blocked), in [0, 1]
+           false_positive - P(report blocked | road not blocked), in [0, 1]
+  raises:  InvalidValueError for a wrong type or a probability out of range
+
+  true_positive, false_positive (properties) -> float
+  edges (property) -> tuple[EdgeKey, ...]   the roads in report order: sorted
+                                            edge_key order
+
+  sense(env: Environment) -> tuple[SensorReport, ...]
+    One SensorReport(edge, blocked) per road, in sorted road order, with
+    confidence 1.0. blocked is True with probability true_positive if
+    env.is_blocked(road) and false_positive otherwise.
+    raises:  InvalidValueError if env is not an Environment
+    side effects: advances rng by exactly ONE draw rng.random(len(edges)),
+    whatever the state of the roads. Reads the true state; never changes the
+    environment and never touches env.rng.
+
+--- class BeliefTracker --------------------------------------------------------
+BeliefTracker(graph: RoadGraph, view: BeliefWorldView, params: BayesNetParams,
+              rng: Generator, hazard_type: HazardType | None = None,
+              n_samples: int = DEFAULT_LW_SAMPLES)
+  inputs:  graph  - topology only (which roads share a node)
+           view   - the belief view that is written (kept by reference)
+           params - sensor rates, prior_blocked, spread_boost
+           rng    - the INFERENCE Generator (sim.scenario.inference_rng(seed)),
+                    used only for likelihood-weighting samples
+           hazard_type - passed to RoadBeliefNetwork.prior_prob (it scales the
+                    spread term: fire x1.2, earthquake x1.5)
+           n_samples - particles per road and update, int >= 1
+  raises:  InvalidValueError for a wrong type or n_samples < 1
+
+  view, params, n_samples (properties)
+
+  update(reports) -> None
+    One filter step for every road that has a report in reports:
+      k         = number of neighbouring roads (sharing a node) whose belief
+                  of the PREVIOUS timestep is >= view.block_threshold
+      prior     = max(previous belief of the road,
+                      RoadBeliefNetwork(params).prior_prob(k, hazard_type))
+                  clipped to [prior_blocked, 1 - prior_blocked]
+      posterior = RoadBeliefNetwork(params with prior_blocked = prior)
+                  .likelihood_weighting(n_samples, rng, sensor_reports=
+                  the road's reports of this timestep)
+      view.set_risk(road, posterior)
+    All roads use the beliefs of the previous timestep (synchronous update), in
+    the order in which the roads first appear in reports. A road without a
+    report keeps its belief. Several reports on one road are used together.
+    A road that was never updated has the view's default_risk as its belief.
+    raises:  InvalidValueError for a report that is not a SensorReport or
+             names a road that is not in the graph
+    side effects: writes the view; advances rng by one rng.random(n_samples)
+    draw per road with a report.
+
+  Why the prior is built this way (DD-039):
+    * carrying the previous belief makes evidence accumulate over timesteps
+      (one report at noise 0.2 moves P(blocked) from 0.05 to 0.17; three in a
+      row to 0.77);
+    * the clip keeps a belief from freezing at 0 or 1: a blocked road can be
+      cleared by a responder and a clear road can catch fire, so the newest
+      report must always be able to move the belief;
+    * the spread term is a FLOOR under the prior (max), not an increment
+      added at every timestep. Added at every timestep it compounds, and with
+      noise >= 0.2 the believed-blocked region then grows by itself until the
+      whole map is believed blocked (measured; see DD-039).
+
+--- class BeliefSensing (frozen dataclass) ------------------------------------
+BeliefSensing(sensors: SensorNetwork, tracker: BeliefTracker)
+  raises:  InvalidValueError if a field has the wrong type
+  view (property) -> BeliefWorldView     tracker.view
+  observe(env: Environment) -> tuple[SensorReport, ...]
+    reports = sensors.sense(env); tracker.update(reports); return reports.
+    Called by the simulation engine once per timestep, at the start of phase 2
+    (before the acting order is computed and before any agent decides). The
+    returned reports are what the engine puts into Observation.sensor_reports.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+from sim.scenario import build_scenario
+
+# the usual way: one keyword
+sim = build_scenario("maps/city_grid_tight.json", 100, 7, belief_view=True,
+                     sensor_noise=0.2)
+result = sim.run()
+print(sim.sensing.view.all_beliefs())      # P(blocked) of every road
+
+# by hand
+import numpy as np
+from search.world_view import BeliefWorldView
+from uncertainty.sensing import (BeliefSensing, BeliefTracker, SensorNetwork,
+                                 noise_params)
+params = noise_params(0.2)                 # true positive 0.8, false positive 0.2
+view = BeliefWorldView()
+sensing = BeliefSensing(
+    SensorNetwork(graph, np.random.default_rng(1), 0.8, 0.2),
+    BeliefTracker(graph, view, params, np.random.default_rng(2)))
+sensing.observe(env)                       # one timestep
+
+Measured (2026-10-12), city_grid_tight, fire, seeds 0..4, believed-blocked roads
+against truly blocked roads after 10 and 20 timesteps of sensing alone:
+  noise 0.0   exact at every timestep
+  noise 0.1   t=10: 6-18 believed, 2-9 true (all true ones found)
+  noise 0.2   t=10: 15-34 believed, 2-9 true (most found, many false alarms)
+  noise 0.4   t=10: 0-2 believed, 2-9 true (the sensors are nearly useless)
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- ONE belief for all agents. There is no perception radius, no direct
+  observation of the road an agent stands at, and no per-agent belief. An agent
+  can therefore try to enter a road that is really blocked (the engine refuses,
+  the agent waits) until the sensors have convinced the filter.
+- The communication bus carries no evidence: comms_radius and comms_loss do not
+  change the belief, and a responder's ResponderReport broadcast is still not
+  used by anybody. The belief learns that a road was cleared from the sensors.
+- Sensors report blocked / not blocked only. A road that is burning but not yet
+  blocked (hazard below the block threshold) looks clear, so belief-based
+  planning cannot avoid it the way a TrueWorldView planner does; risk(u, v) is
+  P(blocked), not the hazard level.
+- The believed congestion is never updated (BeliefWorldView.congestion stays at
+  its default 0.0): belief-based agents do not see queues.
+- The filter knows its sensors' true error rates (the same noise is used to
+  generate and to interpret the reports). A mis-calibrated sensor model is not
+  explored.
+- The spread term counts neighbours that are BELIEVED blocked, so a false alarm
+  raises the prior of the roads around it and false alarms come in clusters.
+  The number of false alarms is not monotonic in the noise: around 0.2 one
+  wrong report next to a believed-blocked road is enough to cross the 0.5
+  threshold, while at 0.3 and above single reports are too weak to do that.
+- Likelihood weighting is a sampling estimate: with 500 particles and a prior
+  of 0.05 the posterior has a visible sampling error, which can decide a belief
+  that is close to the threshold. The run is still reproducible (seeded
+  stream).
+- Cost: one likelihood-weighting call per road and timestep, about 6 ms per
+  timestep on the 180 roads of city_grid; a run that lasts the full 300
+  timesteps spends about 2 s here.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-12  Aridhya  Initial version (Phase 3 addendum): noise_params,
+                     SensorNetwork, BeliefTracker, BeliefSensing. Design
+                     decision DD-039.

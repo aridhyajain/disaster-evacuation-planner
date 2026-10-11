@@ -31,8 +31,9 @@ DEPENDS ON: eval/quick_compare.py (METHODS, COLUMNS, ComparisonRow, Stat,
             sim/scenario.py (build_scenario), env/graph.py, env/hazard.py;
             argparse, dataclasses, json, sys, pathlib, types,
             collections.abc (stdlib).
-USED BY:    tests/test_harness.py; the command line python -m eval.harness.
-            Planned: Phase 3's full experiments (sweeps over the same rows).
+USED BY:    tests/test_harness.py, tests/test_phase3_experiments.py; the
+            command line python -m eval.harness; eval/experiments.py (the
+            full experiments: Method, method_by_label, aggregate).
 
 ================================================================================
 CLASSES AND FUNCTIONS
@@ -96,8 +97,17 @@ LIMITATIONS / KNOWN ISSUES
 ================================================================================
 - Means and sample standard deviations only; no confidence intervals or paired
   tests (run_all returns the per-seed results for those).
-- One map, hazard preset and agent count per call; parameter sweeps are left
-  to Phase 3's experiments.
+- One map, hazard preset and agent count per call; the parameter sweeps are
+  eval/experiments.py.
+- The Phase 3 methods "belief" and "responder" (REGISTRY) are run here WITHOUT
+  sensors (build_scenario's sensor_noise is not passed): nothing updates the
+  belief view, so "belief" behaves like a static-route agent that never sees a
+  blocked road, and the responders get no target under fire. The experiments
+  run both with sensors (eval/experiments.txt, DD-039).
+- A RunResult counts the evacuees only (DD-038). Until 2026-10-12 the two
+  responders of "responder" were counted as agents that never arrive: that
+  row showed at most 100 * n / (n + 2) % evacuated, 2 extra wait steps per
+  timestep and runs of max_steps. The row now equals "belief" exactly.
 - The coordinated method expands more search states than independent A*
   (time-expanded states); nodes_exp counts states for it (DD-010).
 - 5 methods x 20 seeds x 100 agents on city_grid_tight take about 13 s on a
@@ -110,3 +120,7 @@ CHANGELOG
 2026-10-11  Ratul  Initial version (Phase 2).
 2026-10-11  Tarun  Phase 3: Added belief and responder methods, REGISTRY lookup,
                    and Phase 3 fields in Method and HarnessRow.
+2026-10-12  Aridhya  Documentation only (Phase 3 addendum): USED BY; the notes on
+                     the belief / responder rows (DD-038, DD-039). No change in
+                     this file's module; the "responder" row changed through
+                     the engine fix DD-038.

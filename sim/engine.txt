@@ -188,7 +188,8 @@ Simulation(env: Environment, agents: Iterable[Agent],
            config: SimConfig = SimConfig(),
            order_key: Callable[[Agent], Any] | None = None,
            shelters: ShelterRegistry | None = None,
-           comms: Any = None)
+           comms: Any = None,
+           sensing: BeliefSensing | None = None)
   inputs:  env        a FRESH environment: clock 0, occupancy 0 on every road
                       (hazards may already be ignited). The simulation takes
                       ownership; nothing else may step it or move agents
@@ -210,6 +211,25 @@ Simulation(env: Environment, agents: Iterable[Agent],
            comms      None (default): CommunicationBus for message broadcast
                       and delivery. If provided, buffers transmissions at step t
                       and delivers them in agent observations at step t + 1.
+           sensing    None (default): no sensor report is ever produced and
+                      nothing updates a belief view. A BeliefSensing
+                      (uncertainty/sensing.py; Phase 3 addendum, DD-039):
+                      at the START OF PHASE 2 of every timestep, after
+                      comms.advance_step() and BEFORE the acting order is
+                      computed, the engine calls sensing.observe(env) once.
+                      That reads the noisy sensors of all roads and updates
+                      the shared BeliefWorldView; the returned reports are
+                      given to every perceiving agent as
+                      Observation.sensor_reports. The engine itself still
+                      draws no random number: the sensing object owns its two
+                      Generators, and env.rng is not touched.
+
+  EVACUEES (Phase 3 addendum, DD-038): only agents whose class has
+  counts_as_evacuee True (every agent except the responders) can become
+  ARRIVED, are waited for by done, are admitted to shelters and are counted
+  in the metrics. The MetricsCollector is built with the evacuees' ids only;
+  exposure and wait steps of other agents are not recorded (StepSummary and
+  the trace still list every agent).
 
   raises:  InvalidValueError  wrong argument type; env.time != 0; a road with
                               occupancy > 0; duplicate agent ids; an agent at
@@ -224,16 +244,22 @@ Simulation(env: Environment, agents: Iterable[Agent],
 Read-only properties:
   env -> Environment
   agents -> tuple[Agent, ...]      ascending agent_id
+  evacuees -> tuple[Agent, ...]    the agents with counts_as_evacuee, ascending
+                                   agent_id (DD-038)
+  sensing -> BeliefSensing | None  the sensors and belief update (DD-039)
   config -> SimConfig
   shelters -> ShelterRegistry | None   the admission registry (Phase 2)
   metrics -> MetricsCollector      the collector this simulation feeds
                                    (arrivals() and exposure() per agent)
   time -> int                      env.time
-  done -> bool                     True when EVERY agent is ARRIVED, or
+  done -> bool                     True when EVERY EVACUEE is ARRIVED, or
                                    time >= max_steps. STRANDED agents do NOT
                                    end the run: they keep retrying, so a run
                                    with a stranded agent lasts max_steps.
                                    True at once if there are no agents.
+                                   Responders are not waited for (DD-038); a
+                                   run with responders but NO evacuee lasts
+                                   max_steps, as before.
   trace -> list[StepSnapshot]      one snapshot per timestep simulated while
                                    record_trace was True; empty otherwise
 Attribute:
@@ -254,7 +280,9 @@ run(record_trace: bool = False) -> RunResult
   Recording the trace does not change the run or its result.
 
 result() -> RunResult
-  The RunResult of the timesteps simulated so far (also usable mid-run).
+  The RunResult of the timesteps simulated so far (also usable mid-run). It
+  describes the evacuees only (DD-038): n_agents, the percentages, the wait
+  steps, the exposure and the planning counters leave the responders out.
 
 snapshot() -> StepSnapshot
   The visible state right now. side effects: none.
@@ -327,3 +355,15 @@ CHANGELOG
 2026-10-11  Tarun    Phase 3: Added comms parameter to Simulation, delivering
                      messages in observations at step t + 1; added execution
                      branches for ClearRoad and Broadcast actions in phase 3.
+2026-10-12  Aridhya  Phase 3 addendum. (1) Bug fix, DD-038: responders are not
+                     evacuees (Agent.counts_as_evacuee). done waits for the
+                     evacuees only, a responder is never ARRIVED, and the
+                     metrics are fed with the evacuees only; new property
+                     evacuees. Runs without responders are unchanged (all
+                     Phase 1 and Phase 2 tests pass untouched). (2) Additive,
+                     DD-039: Simulation(sensing: BeliefSensing | None = None)
+                     and the property sensing; sensors are read and the belief
+                     is updated at the start of phase 2, and the reports are
+                     delivered as Observation.sensor_reports. None keeps the
+                     previous behaviour exactly. Recorded in HANDOFF.md
+                     (rule g).

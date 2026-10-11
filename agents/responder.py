@@ -28,7 +28,12 @@ class ResponderAgent(Agent):
         graph: The road network (topology and lengths).
         cleared_count: Number of successful ClearRoad actions executed.
         targets: List of road keys known or reported to need clearing.
+
+    A responder is not an evacuee (``counts_as_evacuee`` is False, DD-038): the engine never
+    marks it ARRIVED, a run ends without it and the ``RunResult`` does not count it.
     """
+
+    counts_as_evacuee = False
 
     def __init__(
         self,

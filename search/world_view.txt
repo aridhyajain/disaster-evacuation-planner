@@ -126,6 +126,13 @@ BeliefWorldView(beliefs: dict[EdgeKey, float] | None = None,
   congestion(u, v) -> float  returns believed congestion in [0, 1].
   is_blocked(u, v) -> bool   True iff risk(u, v) >= block_threshold.
 
+  Who updates it: nothing, unless the scenario has sensors. With
+  build_scenario(..., belief_view=True, sensor_noise=x) the BeliefTracker of
+  uncertainty/sensing.py calls set_risk for every road once per timestep
+  (DD-039). Without sensor_noise the view keeps its defaults for the whole
+  run: risk 0.05 everywhere, nothing blocked. The believed congestion is
+  never updated by anything.
+
   Mutators for belief updating:
   set_risk(u, v, risk_val: float) -> None
   set_congestion(u, v, cong_val: float) -> None
@@ -180,3 +187,6 @@ CHANGELOG
                      No behaviour change in this file's module.
 2026-10-11  Tarun    Phase 3: Added BeliefWorldView with posterior risk,
                      configurable block threshold, and belief update mutators.
+2026-10-12  Aridhya  Documentation only (Phase 3 addendum): who updates a
+                     BeliefWorldView (uncertainty/sensing.py, DD-039). No
+                     behaviour change.

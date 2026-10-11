@@ -28,6 +28,20 @@ PHASE 2 adds a THIRD stream, used only when vulnerable_share > 0:
   vulnerable iff its draw < vulnerable_share. With vulnerable_share = 0
   (the default) the stream is not even created.
 
+PHASE 3 adds two streams (Tarun) and the addendum two more (DD-039), each a
+further child of the same SeedSequence, so no earlier stream changes (tested
+in tests/test_sensing.py):
+
+    comms_rng(seed)      child 3   message loss on the communication bus
+    responder_rng(seed)  child 4   start nodes of the responders
+    sensor_rng(seed)     child 5   the noise of the road sensors
+    inference_rng(seed)  child 6   likelihood-weighting samples of the belief
+                                   update
+  sensor_rng and inference_rng are created only with sensor_noise (see
+  build_scenario). The sensors draw one rng.random(number of roads) per
+  timestep whatever the agents do, so for one seed every belief-based method
+  gets the same sensor noise as long as the true fire is the same.
+
 Guarantee (tested in tests/test_scenario.py): THE SAME SEED GIVES THE
 IDENTICAL HAZARD HISTORY whatever the planner, the replan flag, the cost
 weights or the number of agents, and the same as the environment stepped on
@@ -88,6 +102,11 @@ Constants: PLANNERS   read-only mapping (MappingProxyType)
 The third stream described at the top. InvalidValueError for a seed that
 is not an int >= 0.
 
+--- comms_rng(seed), responder_rng(seed), sensor_rng(seed), inference_rng(seed)
+        -> Generator   (Phase 3 and addendum) -----------------------------------
+The further streams listed at the top (children 3, 4, 5 and 6).
+InvalidValueError for a seed that is not an int >= 0.
+
 --- scenario_rngs(seed: int) -> tuple[Generator, Generator] ------------------------
 Returns (env_rng, agent_rng) as described at the top.
   inputs:  seed - int >= 0
@@ -145,7 +164,10 @@ DD-016). wait_cost None means env.speed (DD-026).
                    speed: float | None = None,
                    order_key=None, coordinated: bool = False,
                    vulnerable_share: float = 0.0,
-                   wait_cost: float | None = None) -> Simulation ---------------
+                   wait_cost: float | None = None,
+                   belief_view: bool = False, n_responders: int = 0,
+                   comms_radius: float = inf, comms_loss: float = 0.0,
+                   sensor_noise: float | None = None) -> Simulation ------------
   inputs:  map_path_or_graph  path of a JSON map (str or Path), or a RoadGraph.
                               A RoadGraph is COPIED: the caller's graph is
                               never changed by the scenario. Path and graph
@@ -179,6 +201,32 @@ DD-016). wait_cost None means env.speed (DD-026).
                               has mobility_class 1 (third stream); 0 = none
            wait_cost          (Phase 2, coordinated only) cost of one
                               timestep of waiting; None = env.speed
+           belief_view        (Phase 3) True: ONE BeliefWorldView(default_risk
+                              0.05, block_threshold 0.5) shared by all agents
+                              (evacuees, responders and, for coordinated,
+                              the PriorityOrder) instead of a TrueWorldView
+                              each. config.planner is then "belief" (unless
+                              coordinated). Without sensor_noise NOTHING ever
+                              updates this view: the agents believe "risk
+                              0.05, nothing blocked" for the whole run.
+           n_responders       (Phase 3) that many ResponderAgents, ids after
+                              the evacuees, start nodes from responder_rng.
+                              Their initial targets are the roads blocked at
+                              time 0 (none for fire and flood).
+           comms_radius,      (Phase 3) settings of the CommunicationBus that
+           comms_loss         is created for belief or responder runs
+           sensor_noise       (Phase 3 addendum, DD-039) None (default): no
+                              sensors; exactly the scenario this function
+                              built before the parameter existed (tested).
+                              A number in [0, 0.5], with belief_view=True:
+                              one sensor per road with
+                                sensor_true_positive  = 1 - sensor_noise
+                                sensor_false_positive = sensor_noise
+                              and Simulation(sensing=BeliefSensing(...)),
+                              which turns the reports of every timestep into
+                              the shared belief by likelihood weighting
+                              (uncertainty/sensing.txt). hazard_type is
+                              passed to the belief network's spread prior.
   output:  Simulation at clock 0. sim.config carries seed and planner (the
            name), so they appear in the RunResult. sim.env is the Environment,
            sim.agents the evacuees.
@@ -186,7 +234,9 @@ DD-016). wait_cost None means env.speed (DD-026).
                                planner or replan=False; coordinated not a
                                bool; order_key not callable;
                                vulnerable_share outside [0, 1]; wait_cost
-                               without coordinated; bad seed, n_agents,
+                               without coordinated; sensor_noise outside
+                               [0, 0.5] or without belief_view; bad seed,
+                               n_agents,
                                n_ignitions (also more than there are roads),
                                hazard_type, hazard_params, max_steps, cutoff
                                or speed
@@ -205,7 +255,12 @@ DD-016). wait_cost None means env.speed (DD-026).
        then, only if vulnerable_share > 0: mobility classes from
        mobility_rng(seed)
     6. Simulation(env, agents, SimConfig(max_steps, cutoff, seed, planner),
-                  order_key=order_key, shelters=registry or None)
+                  order_key=order_key, shelters=registry or None,
+                  comms=bus or None, sensing=BeliefSensing or None)
+
+  HAZARD SPREAD RATE: pass hazard_params, e.g.
+    dataclasses.replace(HazardParams.for_type(HazardType.FIRE), spread_prob=0.2)
+  (eval/experiments.py does exactly this for its spread sweep).
 
 ================================================================================
 EXAMPLE USAGE
@@ -271,3 +326,11 @@ CHANGELOG
 2026-10-11  Tarun    Phase 3: build_scenario gains belief_view, n_responders,
                      comms_radius, and comms_loss; added comms_rng, responder_rng,
                      and spawn_responders; spawn_agents accepts custom view.
+2026-10-12  Aridhya  Phase 3 addendum: build_scenario gains ONE keyword,
+                     sensor_noise: float | None = None (DD-039); None gives
+                     exactly the previous scenarios (tested for belief, belief
+                     + responders and belief + coordinated). New streams
+                     sensor_rng (child 5) and inference_rng (child 6). The
+                     Phase 3 keywords belief_view, n_responders, comms_radius
+                     and comms_loss, which were missing from this file, are
+                     documented. Recorded in HANDOFF.md (rule g).

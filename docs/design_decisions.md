@@ -883,10 +883,182 @@ each API are in the per-file `.txt` docs.
 - **Affects:** `eval/harness.py`, `eval/belief_metrics.py`.
 - **See:** `eval/belief_metrics.txt`.
 
+### DD-038 — Responders are not evacuees (bug fix in the engine's accounting)
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum)
+- **Decision:** `Agent` gets a class attribute `counts_as_evacuee: ClassVar[bool] = True`;
+  `ResponderAgent` sets it to `False`. In `Simulation`:
+  - `done` waits for the evacuees only (a run that has agents but no evacuee still lasts
+    `max_steps`, as before);
+  - only an evacuee becomes ARRIVED at a shelter node, at construction, on arrival and
+    through a shelter registry;
+  - the `MetricsCollector` is built with the evacuees' ids, and exposure and wait steps are
+    recorded for evacuees only, so a `RunResult` describes the evacuees;
+  - new read-only property `evacuees`. `agents`, `StepSummary` and the trace still contain
+    every agent.
+- **Why:** This was a measurement bug, found by running the harness before writing the
+  experiments. The engine treated the two responders of the `responder` method as evacuees
+  that never arrive:
+  - `pct_evacuated` was `100 * n / (n + 2)` at best: 98.0 (0.0) with 100 agents on
+    `city_grid_tight`, seeds 0-4, where the same evacuees without responders reached 100.0;
+  - every run lasted `max_steps` (300) instead of about 20 timesteps;
+  - each idle responder added one wait step per timestep: 716.6 wait steps against 116.6
+    for the same evacuees without responders (exactly 2 x 300 more);
+  - a responder that walked over a shelter node was marked ARRIVED there, took a place in
+    `shelter_loads` and stopped working.
+
+  The numbers of the `responder` row said nothing about the evacuation. A class attribute
+  follows the precedent of `supports_shelter_admission` (DD-027) and keeps the engine free
+  of `isinstance` checks on agent classes.
+- **Affects:** Frozen interfaces (rule g): `Agent` (additive attribute), `Simulation.done`,
+  `Simulation.result()` and what the engine feeds to the metrics, for runs WITH responders
+  only. Runs without responders are bit-for-bit unchanged: the 797 Phase 1 and 153 Phase 2
+  tests pass untouched. One Phase 3 test asserted the old count (`n_agents == 6` for 4
+  evacuees and 2 responders) and now asserts 4. The harness row `responder` changed: without
+  sensors it now equals the `belief` row exactly (the responders have no targets and do
+  nothing). Any future non-evacuee agent (a coordinator, a drone) sets the same attribute.
+- **See:** `sim/engine.txt`, `agents/base.txt`, `agents/responder.txt`;
+  `tests/test_sensing.py` (responders are not evacuees).
+
+### DD-039 — Sensor noise: one keyword, noisy road sensors and a per-road Bayes filter
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum)
+- **Finding that made it necessary:** Phase 3 delivered the pieces of the uncertainty model
+  (`BayesNetParams`, `RoadBeliefNetwork`, `SensorReport`, `BeliefWorldView`,
+  `Observation.sensor_reports`) but nothing connected them. No code produced a
+  `SensorReport`, no code called `BeliefWorldView.set_risk` and no simulation code
+  instantiated `RoadBeliefNetwork`. With `build_scenario(..., belief_view=True)` all agents
+  shared one view that stayed at its defaults for the whole run: risk 0.05 on every road,
+  nothing blocked. A "belief" agent therefore never replanned and queued at a blocked road
+  for ever, like a static-route agent (on `campus`, 150 agents, seed 3: 80 % evacuated and
+  8994 wait steps, against 100 % and 94 for independent A*). Sensor noise could not be set
+  because there were no sensors.
+- **Decision:**
+  - **One keyword.** `build_scenario(..., sensor_noise: float | None = None)`. `None` builds
+    no sensors and gives exactly the scenario built before (tested for belief, belief with
+    responders and belief with coordinated agents). A number needs `belief_view=True`.
+  - **Definition of sensor noise:** the probability that a road sensor gives the wrong
+    answer, whatever the true state. `sensor_true_positive = 1 - noise` and
+    `sensor_false_positive = noise` in `BayesNetParams` (`uncertainty.sensing.noise_params`).
+    Range [0, 0.5]: 0 is a perfect sensor, at 0.5 a report carries no information. The same
+    rates generate the reports and interpret them (a calibrated model).
+  - **Sensors** (`SensorNetwork`): one blocked / not-blocked sensor on every road, read once
+    per timestep, independent across roads and timesteps, from the stream `sensor_rng(seed)`
+    (child 5 of the scenario's `SeedSequence`).
+  - **Belief update** (`BeliefTracker`): a Bayes filter per road. Prior = the larger of the
+    previous belief and `RoadBeliefNetwork.prior_prob(k)` with `k` = the neighbouring roads
+    believed blocked, clipped to `[prior_blocked, 1 - prior_blocked]`; posterior =
+    `RoadBeliefNetwork.likelihood_weighting` (500 particles, stream `inference_rng(seed)`,
+    child 6) given the report of this timestep; written with `BeliefWorldView.set_risk`.
+  - **One shared belief.** The filter updates the single view that `build_scenario` already
+    shared between all agents (a fusion centre).
+  - **Engine hook.** `Simulation(sensing: BeliefSensing | None = None)`: `sensing.observe(env)`
+    runs at the start of phase 2, before the acting order, and its reports are delivered as
+    `Observation.sensor_reports` (the field Phase 3 had prepared; the responder reads it).
+- **Why:**
+  - Evidence has to accumulate over timesteps. With the prior of 0.05, one "blocked" report
+    at noise 0.1 gives a posterior of 0.32: with a memoryless update no road without blocked
+    neighbours would ever be believed blocked, and nothing would ever be believed blocked.
+  - Old reports must not be treated as evidence about a state that has changed. Pooling all
+    reports of a road fails for perfect sensors: a road that becomes blocked has "not
+    blocked" and "blocked" reports that contradict each other with certainty. A filter that
+    carries the belief forward handles both; the clip keeps the newest report able to move it
+    (roads catch fire, responders clear them).
+  - The spread term is a floor under the prior (`max`), not an increment added at every
+    timestep. Measured on `city_grid_tight`, seeds 0-4, with the increment version: at noise
+    0.2 the filter believed 78 to 116 roads blocked after 20 timesteps when 10 to 50 were,
+    and at noise 0.3 it believed 150 to 169, on the way to the whole map. With the floor the
+    numbers are 34 to 71 and 38 to 83.
+  - Likelihood weighting, not the exact posterior, because the methodology names it
+    (section 5); it gets its own stream so that it cannot disturb any other (DD-015).
+  - A shared belief is what the Phase 3 wiring already had, needs no change to
+    `EvacueeAgent` or `CoordinatedAgent` (frozen), and is the limit of the methodology's
+    communication model in which every report reaches everybody (the scenario default is an
+    unlimited radius and no loss).
+- **Affects:** Frozen interfaces (rule g), all additive with defaults: `build_scenario`
+  (`sensor_noise`), `Simulation` (`sensing`), `sim.scenario` (`sensor_rng`,
+  `inference_rng`). Experiments: the belief-based methods are run with sensors. The harness
+  methods `belief` and `responder` are unchanged and still run WITHOUT sensors (OI-005).
+  Not modelled, and left for later work: per-agent beliefs, a perception radius, direct
+  observation of the road an agent stands at, evidence carried by the communication bus,
+  belief about congestion, responder reports in the belief (OI-006).
+- **See:** `uncertainty/sensing.txt`, `sim/scenario.txt`, `sim/engine.txt`;
+  `tests/test_sensing.py`.
+
+### DD-040 — The four sweeps of the experiments
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum)
+- **Decision:** `eval/experiments.py` runs four one-factor sweeps around one base scenario
+  (`city_grid_tight`, 100 agents, fire, one random ignition, 300 timesteps at most), each
+  over the seeds `0 .. N-1` (default 20), with the methods `static`, `astar`, `coordinated`,
+  `belief` and `responder` of the harness registry:
+  - **agent count:** 50, 100, 150, 200 on `city_grid_tight`;
+  - **hazard spread rate:** fire `spread_prob` 0.05, 0.10, 0.15, 0.20; the fire preset with
+    only that field replaced, passed as `hazard_params`;
+  - **map size:** generated grids 6x6, 8x8, 10x10, 14x14 with one agent per node, three
+    shelters of capacity `ceil(1.05 * agents / 3)` each (total capacity about 105 % of the
+    agents, never less), and exits and capacity-2 roads in the density of `city_grid`
+    (generator seed 42). The maps are written to `<out>/maps/`, never to `maps/`;
+  - **sensor noise:** 0.0, 0.1, 0.2, 0.3, 0.4 for `belief` and `responder`; `astar` and
+    `coordinated` are run once and repeated as flat reference lines.
+
+  In the first three sweeps the belief-based methods run with sensor noise 0.1. Runs are
+  built with the same `build_scenario` call as `harness.run_one` and aggregated with
+  `harness.aggregate`. `--quick` is a smoke run and is never published.
+- **Why:**
+  - The four factors are the ones methodology section 8 lists. One factor at a time keeps
+    the full run at about 6 minutes and every plot readable.
+  - `city_grid_tight` is the map on which coordination has a measurable effect (DD-024);
+    keeping its 105 places while the agent count grows shows what each method does when the
+    shelters are too small, which is the point of the 150 and 200 agent runs.
+  - The map-size rule keeps the pressure on the shelters constant (about 105 %) so that the
+    sweep varies scale and not tightness; at 10x10 it reproduces `city_grid_tight` exactly
+    (tested), which ties the sweep to the other three.
+  - Without sensors a belief-based method is the stub described in DD-039, so it needs some
+    noise level outside the noise sweep. 0.1 is close to the default sensor of
+    `BayesNetParams` (0.85 / 0.05) and is a point of the noise sweep, so the same runs
+    appear in all four sweeps (agent count 100, spread 0.10, 10x10, noise 0.1) as a check.
+  - Results are published by an explicit `--publish`, so that a test, a quick run or a
+    partial run cannot overwrite the tracked files in `docs/results/`.
+- **Affects:** `docs/results/` (the published numbers and plots). Later experiments: add a
+  sweep as one more branch of `build_sweep`; add a method by adding it to the harness
+  `REGISTRY` and to `METHOD_LABELS` / `METHOD_STYLE`. Not swept: `alpha` / `beta`,
+  `wait_cost`, number of ignitions, hazard type, communication radius and loss, number of
+  responders.
+- **See:** `eval/experiments.txt`, `docs/results/README.md`; `tests/test_experiments.py`.
+
+### DD-041 — Belief accuracy is scored at the end of the evacuation
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum)
+- **Decision:** For a belief-based run the experiments report precision, recall and F1 of
+  "believed blocked" (`BeliefWorldView.is_blocked`) against "blocked", over all roads, with
+  the counts and formulas of `eval/belief_metrics.py`. They are taken once per run, at the
+  last timestep in which an evacuee reached a shelter. The belief is the view after that
+  timestep's update; the truth is the blocked set at the start of that timestep, which is
+  what the sensors measured. The scores are averaged over the evacuee agents (all of which
+  share one view today). `score_blocked_beliefs(edges, truly_blocked, view)` was added to
+  `eval/belief_metrics.py` for this; `evaluate_belief_accuracy` calls it and is unchanged.
+- **Why:**
+  - In a run in which everybody arrives, this is the final timestep of the run, the natural
+    "end of the run".
+  - A run with a stranded agent lasts 300 timesteps. By then the fire has blocked every road
+    and every road is believed blocked, so precision, recall and F1 are 1.0 whatever the
+    sensor noise (measured: `campus`, 150 agents, seed 3, noise 0.4). Such runs are more
+    frequent at high noise, so scoring at the very end would make accuracy seem to improve
+    with noise.
+  - Scoring against the state after the last hazard step would count every road that became
+    blocked in that step as missed: with perfect sensors recall was 0.80 to 0.95 instead of
+    1.0 (measured, `city_grid_tight`, seeds 0-4).
+- **Affects:** The `belief_*` columns of the experiment files and the F1 plot. If agents get
+  their own beliefs later, the per-agent average becomes meaningful without changing the
+  definition.
+- **See:** `eval/experiments.txt` (THE METRICS), `eval/belief_metrics.txt`;
+  `tests/test_experiments.py`.
+
 ## Open items
 
-Status of each item is given in its entry: OI-001, OI-002 and OI-003 are resolved, OI-004 is
-open.
+Status of each item is given in its entry: OI-001, OI-002 and OI-003 are resolved; OI-004,
+OI-005 and OI-006 are open.
 
 
 ### OI-001 — Order of "leave" and "enter" within one timestep
@@ -971,3 +1143,45 @@ open.
   hand-written maps (for example a campus variant with other shelter capacities) and expect the runs
   to match the original apart from the intended change. Generated grid maps are safe.
 - **See:** `env/graph.txt` (LIMITATIONS).
+
+### OI-005 — The harness methods `belief` and `responder` run without sensors
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum; found while checking the harness)
+- **Status:** open; documented, not changed.
+- **Question:** `eval.harness` builds its `belief` and `responder` methods with
+  `belief_view=True` and nothing else, so nothing updates the belief (DD-039): the `belief`
+  row is a static-route agent that never sees a blocked road (on `city_grid_tight`, 100
+  agents, seeds 0-19: 97.0 % evacuated and 1024 wait steps, against 99.0 % and 133 for
+  independent A*), and the responders of the `responder` row have no targets. The harness
+  was left as it is so that no existing result changes; `eval.experiments` runs both methods
+  with sensors. Should `python -m eval.harness` get a `--sensor-noise` option, or should the
+  two methods default to sensors?
+- **Why it matters / affects:** Anyone who quotes the harness rows for `belief` or
+  `responder` is quoting the behaviour without sensors. Use `docs/results/` for those
+  methods.
+- **See:** `eval/harness.txt` (LIMITATIONS), DD-039.
+
+### OI-006 — What the belief model and the responders still leave out
+
+- **Date / author:** 2026-10-12, Aridhya (Phase 3 addendum)
+- **Status:** open; documented, not changed.
+- **Question:** The methodology (sections 2, 5 and 6) describes more than the code does:
+  - every agent has its own belief, senses only within a perception radius, and collapses
+    its belief when it observes a road directly. The code has one shared belief fed by
+    sensors on every road (DD-039);
+  - evidence travels by local broadcast with message loss. The bus exists and delivers
+    messages, but no evacuee reads them and no evidence is merged from them, so
+    `comms_radius` and `comms_loss` change nothing that is measured;
+  - responders are meant to resolve blockages and report them. They take every raw
+    "blocked" sensor report as a target (false alarms included), their initial target list
+    is empty under fire and flood, and their `ResponderReport` broadcast is read by nobody
+    (`agents/responder.txt`);
+  - `PriorityOrder` treats a road as hazardous when `risk > 0`. With a belief view nearly
+    every road has a positive risk, so the order degenerates to agent id for a belief-based
+    coordinated scenario; such a method is also not in the harness registry, and a
+    coordinated scenario cannot contain responders (no shelter admission support).
+- **Why it matters / affects:** The experiments measure the belief-based methods as they
+  are. Their results say little about decentralised belief, about communication, or about
+  the coordinated planner under uncertainty.
+- **See:** `uncertainty/sensing.txt`, `agents/responder.txt`, `eval/experiments.txt`
+  (LIMITATIONS).

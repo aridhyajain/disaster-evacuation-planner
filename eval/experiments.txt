@@ -1,0 +1,318 @@
+FILE:   eval/experiments.py
+PHASE:  3 addendum (the full experiments)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+The "full experiments" of methodology section 8: runs that vary agent count,
+hazard spread rate, map size and sensor noise, each over the seeds 0 .. N-1,
+reported as mean and sample standard deviation, with a JSON file, a CSV file
+and PNG line plots per sweep.
+
+It is built ON TOP OF eval/harness.py and changes nothing there:
+  methods     the harness Methods (method_by_label): static, astar,
+              coordinated, belief, responder
+  one run     the build_scenario call of harness.run_one plus the swept
+              setting (hazard_params, sensor_noise). With neither, the
+              RunResult equals harness.run_one (tested).
+  statistics  harness.aggregate -> Stat (mean, sample std, n); "replans"
+              excludes the "no_plan" retries (DD-020); no peak_congestion
+              (DD-021)
+So for a given seed every method of a sweep point faces the same fire and the
+same start nodes (DD-015), and the belief-based methods the same sensor noise.
+
+Run it:
+    python -m eval.experiments                 all four sweeps, seeds 0..19
+    python -m eval.experiments --quick         smoke run, about 5 seconds
+    python -m eval.experiments --publish       also copy to docs/results/
+
+================================================================================
+THE SWEEPS  (DD-040)
+================================================================================
+  name         swept value                          fixed
+  agent_count  50, 100, 150, 200 evacuees           maps/city_grid_tight.json
+                                                    (3 x 35 = 105 places), fire
+  spread       fire spread_prob 0.05, 0.10, 0.15,   city_grid_tight, 100 agents
+               0.20 (the fire preset with only
+               spread_prob replaced; 0.10 IS the
+               preset)
+  map_size     generated grids 6x6, 8x8, 10x10,     one agent per node,
+               14x14                                capacity ~105 %, fire
+  noise        sensor noise 0.0, 0.1, 0.2, 0.3,     city_grid_tight, 100 agents,
+               0.4                                  fire
+
+Methods of agent_count, spread and map_size: static, astar, coordinated,
+belief, responder. The belief-based ones (belief, responder) run with
+sensor_noise = DEFAULT_SENSOR_NOISE = 0.1 there.
+
+Noise sweep: belief and responder are swept. astar and coordinated read the
+true state and do not depend on the sensors, so they are run ONCE and repeated
+at every noise level as flat reference lines ("reference": true in the JSON).
+
+Every run: fire, 1 random ignition, max_steps 300, default cost weights; the
+"responder" method has 2 responders (harness REGISTRY).
+
+THE MAP-SIZE RULE (grid_recipe). For a size x size grid:
+    agents            = size * size  (one per node; agents start at non-shelter
+                        nodes, with replacement)
+    shelters          = 3 (on corners, as in city_grid)
+    shelter capacity  = ceil(1.05 * agents / 3) each, so the total capacity is
+                        about 105 % of the agents and never less
+    exits             = round(4 * nodes / 100)        (density of city_grid)
+    capacity-2 roads  = round(10 * roads / 180)       (density of city_grid)
+    generator seed 42, spacing 1.0, road capacity 10  (as city_grid)
+  size   agents  capacity/shelter  total   exits  capacity-2 roads
+   6x6     36         13            39       1          3
+   8x8     64         23            69       3          6
+  10x10   100         35           105       4         10
+  14x14   196         69           207       8         20
+The 10x10 map is exactly the layout and capacity of city_grid_tight (tested),
+so that point repeats agent_count = 100, spread = 0.10 and noise = 0.1.
+The maps are written to <out>/maps/grid_<n>x<n>.json (never to maps/) and the
+runs load them from there. Same size, same file, always.
+
+--quick (QUICK_* constants): 3 seeds, two points per sweep (10 and 20 agents;
+spread 0.05 and 0.20; grids 4x4 and 6x6; noise 0.0 and 0.3), 20 agents where
+the count is fixed, max_steps 60. A smoke test, not a result.
+
+================================================================================
+THE METRICS
+================================================================================
+Per sweep point and method, the mean, sample std (ddof 1; 0.0 for one value)
+and n over the seeds of:
+  pct_evacuated                % of agents that reached a shelter
+  mean_evacuation_time         timesteps, over the agents that arrived
+  worst_evacuation_time        timesteps, over the agents that arrived
+  total_wait_steps             agent-timesteps spent waiting
+  shelter_capacity_violations  agents beyond capacity, summed over shelters
+  total_nodes_expanded         search effort of all planner calls
+  mean_exposure                cumulative hazard per agent
+  replans                      replan events WITHOUT the "no_plan" retries
+These are the RunResult / harness columns of the same name (eval/metrics.txt,
+eval/harness.txt). n is smaller than the number of seeds only where a value is
+undefined (an evacuation time when nobody arrived).
+RunResults count the EVACUEES only: responders are not evacuees (DD-038).
+
+BELIEF ACCURACY (belief-based methods only; DD-041):
+  belief_precision, belief_recall, belief_f1
+  How exactly: "the view believes the road is blocked"
+  (BeliefWorldView.is_blocked: P(blocked) >= 0.5) is compared with "the road
+  is blocked" over ALL roads of the map with
+  eval.belief_metrics.score_blocked_beliefs (the counts and formulas of
+  evaluate_belief_accuracy: precision = TP / (TP + FP), 1.0 if nothing is
+  believed blocked; recall = TP / (TP + FN), 1.0 if nothing is blocked; F1 =
+  their harmonic mean).
+  When: once per run, at the END OF THE EVACUATION = the last timestep in
+  which an evacuee reached a shelter. In a run in which everybody arrives
+  that is the final timestep of the run. The belief is the view after that
+  timestep's update; the truth is the blocked set at the start of that
+  timestep, which is what the sensors measured (no one-step lag).
+  Over whom: the three scores are computed for every evacuee's view and
+  averaged over the evacuee agents. Today all agents of a run share ONE view,
+  so the average equals the score of that view.
+  Undefined (not counted in n) for a run in which nobody arrived.
+  Why not the very end of the run: a run with a stranded agent lasts until
+  max_steps (300), when the fire has blocked every road and every road is
+  believed blocked; precision = recall = 1 there whatever the sensor noise.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/harness.py (Method, method_by_label, aggregate),
+            eval/quick_compare.py (Stat, _stat), eval/belief_metrics.py
+            (score_blocked_beliefs), eval/metrics.py (RunResult),
+            sim/scenario.py (build_scenario), sim/run.py (REPO_ROOT,
+            resolve_map_path, int_at_least), env/map_generator.py
+            (generate_grid_map), env/graph.py (save_map, InvalidValueError,
+            MapFormatError), env/hazard.py (HazardParams, HazardType),
+            search/world_view.py (BeliefWorldView); matplotlib (Figure and
+            FigureCanvasAgg only: no pyplot); argparse, csv, dataclasses, io,
+            json, shutil, sys, time, pathlib, types, collections.abc (stdlib).
+USED BY:    tests/test_experiments.py; the command line
+            python -m eval.experiments; docs/results/ (its output).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Constants (all read-only tuples, numbers or a MappingProxyType)
+  SWEEPS, METHOD_LABELS, NOISE_METHOD_LABELS, NOISE_REFERENCE_LABELS
+  AGENT_COUNTS, SPREAD_PROBS, GRID_SIZES, NOISE_LEVELS and their QUICK_* forms
+  DEFAULT_MAP "city_grid_tight", DEFAULT_AGENTS 100, DEFAULT_SEEDS 20,
+  DEFAULT_MAX_STEPS 300, DEFAULT_SENSOR_NOISE 0.1
+  QUICK_SEEDS 3, QUICK_AGENTS 20, QUICK_MAX_STEPS 60
+  GRID_MAP_SEED 42, GRID_SHELTERS 3, GRID_ROAD_CAPACITY 10, GRID_LOW_CAPACITY 2,
+  GRID_CAPACITY_PERCENT 105
+  DEFAULT_OUT outputs/experiments, QUICK_OUT outputs/experiments_quick,
+  RESULTS_DIR docs/results
+  METRICS        (key, name, unit) of the eleven metrics
+  BELIEF_METRICS the three belief keys
+  PLOT_METRICS   pct_evacuated, mean_evacuation_time, total_wait_steps,
+                 shelter_capacity_violations; NOISE_PLOT_METRICS adds belief_f1
+  LOG_PLOT_METRICS  total_wait_steps: plotted on a symmetric-log axis
+  KEY_METRICS    the five columns of the printed tables
+  METHOD_STYLE   method -> (colour, marker, line style, legend name)
+
+--- SweepPoint (frozen) --------------------------------------------------------
+x, tick, map_path, n_agents, hazard_params (None = fire preset), sensor_noise,
+max_steps: the scenario of one sweep value.
+
+--- SweepSpec (frozen) ---------------------------------------------------------
+name, title, x_label, context, points, methods, reference_methods.
+
+--- PointResult (frozen) -------------------------------------------------------
+x, tick, method, n_agents, map_name, n_seeds, reference, stats (read-only
+mapping metric key -> Stat; belief keys only for belief-based methods).
+
+--- SweepResult (frozen) -------------------------------------------------------
+spec, n_seeds, quick, points (point by point; methods in spec order, reference
+methods last).
+  stat(x, method, metric) -> Stat | None
+
+--- grid_recipe(size: int) -> dict[str, int] -------------------------------------
+The map-size rule above: n_agents, shelters, shelter_capacity, exits,
+low_capacity_roads.   raises: InvalidValueError unless size is an int >= 3.
+
+--- write_grid_map(size: int, maps_dir: Path) -> Path ----------------------------
+Generates the grid (generate_grid_map with GRID_MAP_SEED) and saves it as
+maps_dir/grid_<size>x<size>.json.   side effects: creates maps_dir, writes
+the file.
+
+--- build_sweep(name: str, out_dir: Path, quick: bool = False) -> SweepSpec ------
+  raises: InvalidValueError for an unknown name.
+  side effects: the map_size sweep writes its maps to out_dir/maps; the other
+  sweeps write nothing.
+
+--- run_scenario(map_path, n_agents, seed, method: Method, *,
+                 hazard_params=None, sensor_noise=None, max_steps=300)
+        -> tuple[RunResult, tuple[float, float, float] | None] ---------------
+One run. sensor_noise is passed on only if method.belief_view. The second
+value is (precision, recall, F1) as defined under THE METRICS, or None.
+  raises: InvalidValueError (method not a Method; anything build_scenario
+          rejects), MapFormatError / FileNotFoundError.
+
+--- run_point(point, method, n_seeds, reference) -> PointResult ------------------
+Seeds 0 .. n_seeds-1 of one method at one point, aggregated.
+
+--- point_weight(spec, index, n_seeds) -> float ----------------------------------
+agents x runs of a point: the rough relative cost used for the estimate.
+
+--- run_sweep(spec, n_seeds=20, *, quick=False, on_point=None) -> SweepResult ----
+  on_point(index, seconds) is called after each point (progress).
+  raises: InvalidValueError (n_seeds not an int >= 1, ...).
+  Deterministic: equal arguments give equal results.
+
+--- sweep_command(name, n_seeds, quick) -> str ------------------------------------
+The command that reproduces one sweep (without --out / --publish).
+
+--- sweep_to_dict(result) / sweep_to_json(result) / sweep_to_csv(result) ----------
+JSON keys: sweep, title, x_label, context, command, quick, n_seeds, seeds,
+x_values, x_ticks, methods, reference_methods, metrics {key: {name, unit}},
+points [{x, tick, method, reference, map, n_agents, n_seeds,
+stats {metric: {mean, std, n}}}].
+CSV: one row per point and method; columns sweep, x, tick, method, reference,
+map, n_agents, n_seeds, then <metric>_mean, <metric>_std, <metric>_n for
+every metric (empty where undefined).
+Neither contains a timestamp, a duration or a path, so the same command
+always writes byte-identical files (tested).
+
+--- plot_metric(result, metric, path) -> None -------------------------------------
+One PNG (1350 x 840 px): x = the swept value, y = the metric with its unit;
+one line per method = the mean, with a shaded band of +/- 1 sample std clipped
+to the possible range (>= 0; <= 100 for the percentage; <= 1 for a belief
+score). Fixed colour, marker and line style per method (astar and responder
+are dashed because they often coincide with static and belief); reference
+methods are thinner and marked "(true state)". Title, subtitle (seeds, fixed
+settings), axis labels with units, legend below the plot. Agg canvas, no
+pyplot, no window.
+Waiting (total_wait_steps) is drawn on a symmetric-log vertical axis (linear
+from 0 to 1, logarithmic above; the label says "log scale"): the methods
+differ by three orders of magnitude there (about 2 agent-timesteps for the
+coordinated method, thousands for static routes), and on a linear axis all
+but the static line lie on the baseline. A band that reaches 0 means the
+standard deviation is at least as large as the mean.
+  raises: InvalidValueError for an unknown metric; OSError if not writable.
+
+--- plot_metrics_of(result) -> tuple[str, ...]
+--- write_sweep(result, out_dir) -> list[Path] -------------------------------------
+<sweep>.json, <sweep>.csv, <sweep>_<metric>.png for every plotted metric.
+
+--- table_rows / format_table / format_markdown_table (sweep dictionary) ----------
+The headline table: one row per sweep value and method, columns KEY_METRICS
+(+ belief_F1 where present), cells "mean (std)".
+
+--- results_readme(results_dir) -> str ---------------------------------------------
+--- publish(written, results_dir) -> list[Path] ------------------------------------
+publish copies the given files into results_dir and rewrites its README.md,
+which results_readme builds from the <sweep>.json files that are in the
+folder: every file, the command that produced it, and the headline table of
+every sweep.
+
+--- build_parser() / main(argv) -> int ---------------------------------------------
+  --sweeps A,B,...   subset of agent_count,spread,map_size,noise (default all)
+  --seeds N          seeds 0..N-1 (default 20; 3 with --quick)
+  --quick            the smoke run described above
+  --out PATH         output folder (default outputs/experiments;
+                     outputs/experiments_quick with --quick)
+  --publish [DIR]    also copy JSON, CSV and PNG to DIR (default docs/results)
+                     and rewrite DIR/README.md. Not allowed with --quick.
+  Prints one progress line per sweep point, the expected total duration after
+  the first point (the first point's time scaled by agents x runs: rough),
+  the headline tables, one "wrote <path>" line per file and the total runtime.
+  Exit code 0; 2 for bad arguments (unknown / repeated sweep, --quick with
+  --publish, anything build_scenario rejects); 1 if a file cannot be written.
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+python -m eval.experiments --quick
+python -m eval.experiments --sweeps noise --seeds 20
+python -m eval.experiments --publish
+
+from pathlib import Path
+from eval.experiments import build_sweep, run_sweep, write_sweep
+spec = build_sweep("noise", Path("outputs/experiments"))
+result = run_sweep(spec, n_seeds=20)
+print(result.stat(0.2, "belief", "belief_f1"))
+write_sweep(result, Path("outputs/experiments"))
+
+Measured (2026-10-12): the full default run (1440 simulation runs) takes
+5 min 28 s on a laptop; --quick about 5 seconds. The results are in docs/results/ (README.md there).
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- Means and sample standard deviations over 20 seeds; no confidence intervals
+  and no paired tests, although the runs ARE paired by seed. Several metrics
+  are strongly skewed (a few seeds strand many agents), so a standard
+  deviation can exceed its mean and the +/- 1 std band is clipped at 0.
+- One factor at a time around one base scenario (city_grid_tight, 100 agents,
+  fire, one ignition); no interactions, no other hazard types, no sweep of
+  alpha / beta, wait_cost, communication radius / loss or the number of
+  responders.
+- agent_count above 105 agents exceeds the 105 shelter places of
+  city_grid_tight on purpose: the coordinated method then cannot evacuate
+  everybody (it never overfills), while the baselines overfill. Read
+  pct_evacuated together with shelter_capacity_violations there.
+- map_size changes the number of agents together with the map (one agent per
+  node), so it is a scale sweep, not a pure geometry sweep. All grids come from
+  one generator seed.
+- The belief-based methods are what the code base has today: ONE belief shared
+  by all agents, sensors on every road, no perception radius, no direct
+  observation, believed congestion always 0, and responders that chase raw
+  sensor reports (uncertainty/sensing.txt, agents/responder.txt). There is no
+  belief-based COORDINATED method in the harness registry, so the coordinated
+  planner is not measured under uncertainty.
+- Belief accuracy is one snapshot per run (the end of the evacuation); it
+  says nothing about how the accuracy developed during the run. With few
+  truly blocked roads the scores are coarse.
+- Evacuation times cover only the agents that arrived (eval/metrics.txt).
+- The duration estimate printed after the first point is rough (it scales
+  the first point by agents x runs).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-12  Aridhya  Initial version (Phase 3 addendum): the four sweeps, JSON
+                     / CSV / PNG output, --quick, --publish. Design decisions
+                     DD-040 (sweeps) and DD-041 (belief accuracy).

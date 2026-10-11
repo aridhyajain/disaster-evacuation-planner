@@ -32,8 +32,8 @@ def test_run_one_belief_and_responder() -> None:
     assert res_belief.steps_run > 0
 
     res_resp = run_one(TINY, n_agents=4, seed=1, method=method_by_label("responder"), max_steps=10)
-    # 4 evacuees + 2 responders = 6 agents
-    assert res_resp.n_agents == 6
+    # The RunResult counts the 4 evacuees only: the 2 responders are not evacuees (DD-038).
+    assert res_resp.n_agents == 4
     assert res_resp.steps_run > 0
 
 
