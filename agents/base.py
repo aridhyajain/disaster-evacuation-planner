@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
 from numbers import Integral
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from env.graph import InvalidValueError, NodeId
 from search.world_view import WorldView
@@ -39,24 +39,31 @@ class AgentStatus(Enum):
 class Observation:
     """What the simulation engine tells an agent at the start of its turn.
 
-    Phase 3 will ADD fields (observed roads, received messages). New fields must have
-    defaults, so code that builds or reads a Phase 1 observation keeps working.
+    Phase 3 adds fields with defaults (observed roads, sensor reports, responder
+    reports, received messages) to support partial observability and comms.
 
     Attributes:
         time: The simulation clock of the current timestep (>= 0).
         node: The node the agent is at.
+        observed_edges: Roads directly observed in local radius.
+        sensor_reports: Noisy sensor reports received.
+        responder_reports: Responder reports received.
+        messages: Broadcast communication messages received.
     """
 
     time: int
     node: NodeId
+    observed_edges: tuple[Any, ...] = ()
+    sensor_reports: tuple[Any, ...] = ()
+    responder_reports: tuple[Any, ...] = ()
+    messages: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
 class Action:
     """Base class of everything an agent can do in one timestep.
 
-    Phase 1 has ``Wait`` and ``Move``. Phase 2 / 3 add more (``Broadcast``, ...) as further
-    frozen subclasses; the engine rejects an action type it does not know.
+    Phase 1 has ``Wait`` and ``Move``. Phase 3 adds ``Broadcast`` and ``ClearRoad``.
     """
 
 
@@ -71,6 +78,28 @@ class Move(Action):
 
     Attributes:
         target: A node joined to the agent's current node by a road.
+    """
+
+    target: NodeId
+
+
+@dataclass(frozen=True)
+class Broadcast(Action):
+    """Broadcast a communication message to nearby agents.
+
+    Attributes:
+        message: The message payload to broadcast.
+    """
+
+    message: Any
+
+
+@dataclass(frozen=True)
+class ClearRoad(Action):
+    """Clear hazard from the road between current node and target.
+
+    Attributes:
+        target: Adjacent node of the road to clear.
     """
 
     target: NodeId

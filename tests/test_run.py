@@ -341,3 +341,12 @@ def test_coordinated_conflicts_are_reported(
 def test_bad_vulnerable_share_is_rejected(value: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(SMALL + ["--vulnerable", value]) == 2
     assert "--vulnerable" in capsys.readouterr().err
+
+
+def test_belief_and_responders_options_reach_scenario(tmp_path: Path) -> None:
+    target = tmp_path / "br.json"
+    assert main(SMALL + ["--belief", "--responders", "2", "--json", str(target)]) == 0
+    expected = build_scenario(REPO_ROOT / "maps" / "tiny.json", 6, 1, max_steps=60,
+                              belief_view=True, n_responders=2).run()
+    assert json.loads(target.read_text(encoding="utf-8")) == expected.to_dict()
+

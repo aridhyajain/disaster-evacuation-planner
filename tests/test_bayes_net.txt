@@ -1,0 +1,30 @@
+FILE / PHASE / AUTHOR
+tests/test_bayes_net.py / Phase 3 / Tarun
+
+PURPOSE
+Unit test suite verifying the Bayesian uncertainty model and Likelihood Weighting
+inference in uncertainty/bayes_net.py.
+
+DEPENDS ON
+uncertainty/bayes_net.py
+env/graph.py
+pytest
+numpy
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_bayes_net_params_validation: Validates parameter bounds and types.
+- test_sensor_and_responder_reports: Verifies dataclass construction and input validation.
+- test_prior_probabilities: Checks that neighbor influences monotonically increase prior blockage prob.
+- test_exact_posterior_with_sensor_evidence: Checks positive and negative sensor update directions.
+- test_exact_posterior_with_responder_cleared: Checks that clearing drops posterior to 0.0.
+- test_likelihood_weighting_reproducibility: Verifies identical RNG seeds produce identical outputs.
+- test_likelihood_weighting_approximates_exact: Checks sampling convergence to exact posterior.
+- test_likelihood_weighting_cleared_edge: Checks that cleared road returns 0.0 in sampling.
+- test_likelihood_weighting_validation: Ensures bad sample sizes or missing RNG raise InvalidValueError.
+
+CHANGELOG
+2026-10-11, Tarun, initial test suite for Bayesian network.
+

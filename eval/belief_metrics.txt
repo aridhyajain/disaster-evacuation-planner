@@ -1,0 +1,39 @@
+FILE / PHASE / AUTHOR
+eval/belief_metrics.py / Phase 3 / Tarun
+
+PURPOSE
+Evaluation metrics for measuring the quality of agent road blockage beliefs
+against true environment states (ground truth). Computes precision, recall,
+accuracy, and F1 score for blockage detection.
+
+DEPENDS ON
+env/environment.py
+env/graph.py
+search/world_view.py
+
+USED BY
+eval/harness.py
+tests/test_harness.py
+
+CLASSES AND FUNCTIONS
+BeliefAccuracyReport (frozen dataclass):
+  Attributes:
+    tp, fp, tn, fn: int counts of classification outcomes
+    accuracy, precision, recall, f1: float metrics in [0, 1]
+
+evaluate_belief_accuracy(env: Environment, view: BeliefWorldView) -> BeliefAccuracyReport:
+  Compares view.is_blocked against env.is_blocked for all edges in env.graph.
+  Raises InvalidValueError if env or view have invalid types.
+
+EXAMPLE USAGE
+from eval.belief_metrics import evaluate_belief_accuracy
+
+report = evaluate_belief_accuracy(env, belief_view)
+print(f"Precision: {report.precision:.2f}, Recall: {report.recall:.2f}")
+
+LIMITATIONS / KNOWN ISSUES
+- Evaluates snapshot at call time; does not track accuracy changes across timesteps.
+
+CHANGELOG
+2026-10-11, Tarun, initial implementation of belief accuracy evaluation metrics.
+

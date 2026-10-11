@@ -187,7 +187,8 @@ StepSnapshot(time, agents, hazards, blocked)
 Simulation(env: Environment, agents: Iterable[Agent],
            config: SimConfig = SimConfig(),
            order_key: Callable[[Agent], Any] | None = None,
-           shelters: ShelterRegistry | None = None)
+           shelters: ShelterRegistry | None = None,
+           comms: Any = None)
   inputs:  env        a FRESH environment: clock 0, occupancy 0 on every road
                       (hazards may already be ignited). The simulation takes
                       ownership; nothing else may step it or move agents
@@ -206,6 +207,10 @@ Simulation(env: Environment, agents: Iterable[Agent],
                       everybody. A ShelterRegistry (agents/shelter.py) with
                       exactly one shelter agent per shelter node of the map:
                       admission as described under SHELTERS above.
+           comms      None (default): CommunicationBus for message broadcast
+                      and delivery. If provided, buffers transmissions at step t
+                      and delivers them in agent observations at step t + 1.
+
   raises:  InvalidValueError  wrong argument type; env.time != 0; a road with
                               occupancy > 0; duplicate agent ids; an agent at
                               an unknown node or not AT_NODE; a registry
@@ -319,3 +324,6 @@ CHANGELOG
                      the arrivals phase and at construction (DD-027, resolves
                      OI-002). With the default None every run is exactly as in
                      Phase 1. Recorded in HANDOFF.md (rule g).
+2026-10-11  Tarun    Phase 3: Added comms parameter to Simulation, delivering
+                     messages in observations at step t + 1; added execution
+                     branches for ClearRoad and Broadcast actions in phase 3.

@@ -108,3 +108,5 @@ LIMITATIONS / KNOWN ISSUES
 CHANGELOG
 ================================================================================
 2026-10-11  Ratul  Initial version (Phase 2).
+2026-10-11  Tarun  Phase 3: Added belief and responder methods, REGISTRY lookup,
+                   and Phase 3 fields in Method and HarnessRow.

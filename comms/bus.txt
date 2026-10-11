@@ -1,0 +1,59 @@
+FILE / PHASE / AUTHOR
+comms/bus.py / Phase 3 / Tarun
+
+PURPOSE
+Local-radius communication bus and message model for disaster evacuation planning.
+Handles local message broadcast, Euclidean transmission range constraints, independent
+stochastic message loss, and timestep-delayed message delivery (broadcast at t, received at t + 1).
+
+DEPENDS ON
+env/graph.py
+numpy
+
+USED BY
+sim/engine.py
+agents/evacuee.py
+agents/responder.py
+sim/scenario.py
+
+CLASSES AND FUNCTIONS
+Message (frozen dataclass):
+  Attributes:
+    sender_id: int >= 0, ID of sender agent
+    time: int >= 0, timestep of transmission
+    sender_node: NodeId, node location of sender
+    payload: Any, data carried by the message
+  Raises:
+    InvalidValueError: for bad sender_id, time, or sender_node.
+
+CommunicationBus:
+  __init__(graph: RoadGraph, rng: np.random.Generator, radius: float = inf, loss_rate: float = 0.0) -> None
+    Raises InvalidValueError if graph, rng, radius, or loss_rate are invalid.
+  radius -> float (read-only)
+  loss_rate -> float (read-only)
+  broadcast(message: Message) -> None:
+    Queues message in the outbox for delivery at the next timestep.
+  advance_step() -> None:
+    Advances the bus timestep: moves outbox to inbox for distribution.
+  receive_for_node(recipient_node: NodeId, recipient_id: int | None = None) -> list[Message]:
+    Filters messages by communication radius and applies message loss draws.
+    Excludes self-delivery if recipient_id matches.
+
+EXAMPLE USAGE
+from comms.bus import CommunicationBus, Message
+import numpy as np
+
+rng = np.random.default_rng(42)
+bus = CommunicationBus(graph, rng, radius=50.0, loss_rate=0.1)
+msg = Message(sender_id=1, time=0, sender_node="n1", payload={"blocked": ("n1", "n2")})
+bus.broadcast(msg)
+bus.advance_step()
+received = bus.receive_for_node("n2", recipient_id=2)
+
+LIMITATIONS / KNOWN ISSUES
+- Range calculation is Euclidean distance between nodes; does not account for obstacles or terrain.
+- Uses discrete hop-free broadcast model without multi-hop routing.
+
+CHANGELOG
+2026-10-11, Tarun, initial implementation of communication bus and message model.
+

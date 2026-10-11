@@ -1,0 +1,30 @@
+FILE / PHASE / AUTHOR
+tests/test_responder.py / Phase 3 / Tarun
+
+PURPOSE
+Unit test suite verifying the ResponderAgent, engine dispatch of ClearRoad,
+and communication interaction between responders and evacuees.
+
+DEPENDS ON
+agents/responder.py
+agents/evacuee.py
+agents/base.py
+comms/bus.py
+env/environment.py
+env/hazard.py
+env/graph.py
+sim/engine.py
+pytest
+numpy
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_responder_initialization_and_validation: Validates parameters and targets.
+- test_responder_clearing_action_in_simulation: Tests ClearRoad action execution and hazard reset to 0.0.
+- test_responder_broadcast_and_evacuee_interaction: Tests clearing, report broadcast, and evacuee replanning through the cleared road.
+
+CHANGELOG
+2026-10-11, Tarun, initial test suite for responder agents.
+

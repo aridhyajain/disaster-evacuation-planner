@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from env.environment import Environment
-from env.graph import InvalidValueError, NodeId
+from env.graph import EdgeKey, InvalidValueError, NodeId, edge_key
 
 
 @runtime_checkable
@@ -73,3 +73,101 @@ class TrueWorldView:
     def is_blocked(self, u: NodeId, v: NodeId) -> bool:
         """True if road ``u — v`` is really blocked (hazard >= the block threshold)."""
         return self._env.is_blocked(u, v)
+
+
+def _check_unit_interval(name: str, value: float, *, zero_allowed: bool = True) -> float:
+    """Validate that value is a finite number in [0, 1] (or (0, 1])."""
+    import math
+    from numbers import Real
+
+    valid = isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+    if not valid or value > 1.0 or value < 0.0 or (value == 0.0 and not zero_allowed):
+        interval = "[0, 1]" if zero_allowed else "(0, 1]"
+        raise InvalidValueError(f"{name} must be a number in {interval}, got {value!r}")
+    return float(value)
+
+
+class BeliefWorldView:
+    """Belief-based ``WorldView`` (Phase 3): reads posterior blockage probabilities.
+
+    Does not peek at true hazard or occupancy from the environment.
+    All road queries are canonicalized with ``edge_key(u, v)`` and symmetric.
+    """
+
+    def __init__(
+        self,
+        beliefs: dict[EdgeKey, float] | None = None,
+        congestions: dict[EdgeKey, float] | None = None,
+        block_threshold: float = 0.5,
+        default_risk: float = 0.05,
+        default_congestion: float = 0.0,
+    ) -> None:
+        """Initialize belief-based world view.
+
+        Args:
+            beliefs: EdgeKey -> posterior P(Blocked) mapping.
+            congestions: EdgeKey -> believed congestion mapping.
+            block_threshold: Threshold above which a road is considered blocked.
+            default_risk: Risk assumed for unobserved edges.
+            default_congestion: Congestion assumed for unobserved edges.
+        """
+        self._block_threshold = _check_unit_interval("block_threshold", block_threshold, zero_allowed=False)
+        self._default_risk = _check_unit_interval("default_risk", default_risk, zero_allowed=True)
+        self._default_congestion = _check_unit_interval(
+            "default_congestion", default_congestion, zero_allowed=True
+        )
+
+        self._beliefs: dict[EdgeKey, float] = {}
+        if beliefs is not None:
+            for key, val in beliefs.items():
+                self._beliefs[edge_key(*key)] = _check_unit_interval(f"belief for {key!r}", val)
+
+        self._congestions: dict[EdgeKey, float] = {}
+        if congestions is not None:
+            for key, val in congestions.items():
+                self._congestions[edge_key(*key)] = _check_unit_interval(f"congestion for {key!r}", val)
+
+    def __repr__(self) -> str:
+        return (
+            f"BeliefWorldView(beliefs={len(self._beliefs)}, "
+            f"congestions={len(self._congestions)}, "
+            f"block_threshold={self._block_threshold:.2f})"
+        )
+
+    @property
+    def block_threshold(self) -> float:
+        """The probability threshold for considering a road blocked."""
+        return self._block_threshold
+
+    def risk(self, u: NodeId, v: NodeId) -> float:
+        """Posterior probability that road ``u — v`` is blocked, in [0, 1]."""
+        return self._beliefs.get(edge_key(u, v), self._default_risk)
+
+    def congestion(self, u: NodeId, v: NodeId) -> float:
+        """Estimated congestion of road ``u — v``, in [0, 1]."""
+        return self._congestions.get(edge_key(u, v), self._default_congestion)
+
+    def is_blocked(self, u: NodeId, v: NodeId) -> bool:
+        """True if believed risk >= block_threshold."""
+        return self.risk(u, v) >= self._block_threshold
+
+    def set_risk(self, u: NodeId, v: NodeId, risk_val: float) -> None:
+        """Update believed risk for road ``u — v``."""
+        self._beliefs[edge_key(u, v)] = _check_unit_interval("risk", risk_val)
+
+    def set_congestion(self, u: NodeId, v: NodeId, cong_val: float) -> None:
+        """Update believed congestion for road ``u — v``."""
+        self._congestions[edge_key(u, v)] = _check_unit_interval("congestion", cong_val)
+
+    def observe_blocked(self, u: NodeId, v: NodeId) -> None:
+        """Collapse belief: road is observed directly to be blocked."""
+        self.set_risk(u, v, 1.0)
+
+    def observe_cleared(self, u: NodeId, v: NodeId) -> None:
+        """Collapse belief: road is observed directly to be clear / safe."""
+        self.set_risk(u, v, 0.0)
+
+    def all_beliefs(self) -> dict[EdgeKey, float]:
+        """Copy of all current edge beliefs."""
+        return dict(self._beliefs)
+

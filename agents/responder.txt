@@ -1,0 +1,52 @@
+FILE / PHASE / AUTHOR
+agents/responder.py / Phase 3 / Tarun
+
+PURPOSE
+Emergency responder agent for the disaster evacuation simulation.
+Responders navigate through the road network to reach hazardous/blocked roads,
+issue ClearRoad actions for the simulation engine to clear hazards, and broadcast
+ResponderReports to alert evacuees that routes have been made safe.
+
+DEPENDS ON
+agents/base.py
+env/graph.py
+search/algorithms.py
+search/cost.py
+search/world_view.py
+uncertainty/bayes_net.py
+
+USED BY
+sim/scenario.py
+sim/engine.py
+tests/test_responder.py
+
+CLASSES AND FUNCTIONS
+ResponderAgent(Agent):
+  __init__(agent_id: int, start_node: NodeId, graph: RoadGraph, view: WorldView,
+           planner: SearchFunction = astar, params: CostParams = CostParams(),
+           targets: Iterable[EdgeKey] | None = None, can_broadcast: bool = True) -> None
+    Raises InvalidValueError if arguments are invalid or start_node is unknown.
+  targets -> tuple[EdgeKey, ...] (read-only)
+  add_target(u: NodeId, v: NodeId) -> None:
+    Queues road for clearing.
+  perceive(obs: Observation) -> None:
+    Ingests messages and sensor reports to identify blocked roads.
+  decide() -> None:
+    Plans path to nearest target edge endpoint.
+  act() -> Action:
+    Returns ClearRoad if adjacent to target, Broadcast if pending report, Move if traversing, or Wait.
+
+EXAMPLE USAGE
+from agents.responder import ResponderAgent
+from search.world_view import TrueWorldView
+
+responder = ResponderAgent(agent_id=99, start_node="depot", graph=graph,
+                           view=TrueWorldView(env), targets=[("n1", "n2")])
+
+LIMITATIONS / KNOWN ISSUES
+- Responders clear one road adjacent to their node per timestep.
+- Re-ignition of cleared roads is governed by the environment hazard model.
+
+CHANGELOG
+2026-10-11, Tarun, initial implementation of responder agent.
+

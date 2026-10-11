@@ -1,0 +1,85 @@
+FILE / PHASE / AUTHOR
+uncertainty/bayes_net.py / Phase 3 / Tarun
+
+PURPOSE
+Bayesian uncertainty model and likelihood weighting inference for road blockage
+estimation in disaster evacuation scenarios. Represents road status, spread influences,
+noisy sensor observations, and emergency responder reports. Computes posterior
+probabilities P(Blocked | Evidence) to feed into the agent's BeliefWorldView.
+
+DEPENDS ON
+env/graph.py
+env/hazard.py
+numpy
+
+USED BY
+uncertainty/__init__.py
+search/world_view.py (or uncertainty/belief_view.py)
+agents/evacuee.py
+agents/responder.py
+sim/scenario.py
+
+CLASSES AND FUNCTIONS
+SensorReport (frozen dataclass):
+  Attributes:
+    edge: EdgeKey, canonical edge key of the road
+    blocked: bool, whether the sensor reports a blockage
+    confidence: float in [0, 1], sensor confidence level (default 1.0)
+  Raises:
+    InvalidValueError: if edge is invalid, blocked is not bool, or confidence is not in [0, 1]
+
+ResponderReport (frozen dataclass):
+  Attributes:
+    edge: EdgeKey, canonical edge key of the road
+    blocked: bool, whether the responder observed a blockage
+    cleared: bool, whether the responder cleared this road (default False)
+  Raises:
+    InvalidValueError: if edge is invalid, or blocked/cleared are not bool
+
+BayesNetParams (frozen dataclass):
+  Attributes:
+    prior_blocked: float in [0, 1] (default 0.05)
+    spread_boost: float in [0, 1] (default 0.15)
+    sensor_true_positive: float in [0, 1] (default 0.85)
+    sensor_false_positive: float in [0, 1] (default 0.05)
+    responder_true_positive: float in [0, 1] (default 0.98)
+    responder_false_positive: float in [0, 1] (default 0.01)
+
+RoadBeliefNetwork:
+  __init__(params: BayesNetParams = BayesNetParams()) -> None
+    Raises InvalidValueError if params is not BayesNetParams.
+  prior_prob(hazardous_neighbors: int = 0, hazard_type: HazardType | None = None) -> float
+    Returns prior probability P(Blocked=True) in [0, 1].
+    Raises InvalidValueError if hazardous_neighbors is not int >= 0 or hazard_type is invalid.
+  exact_posterior(hazardous_neighbors: int = 0,
+                  sensor_reports: list[SensorReport] | None = None,
+                  responder_reports: list[ResponderReport] | None = None,
+                  hazard_type: HazardType | None = None) -> float
+    Calculates exact analytical posterior probability in [0, 1] using Bayes' Rule.
+  likelihood_weighting(n_samples: int,
+                       rng: np.random.Generator,
+                       hazardous_neighbors: int = 0,
+                       sensor_reports: list[SensorReport] | None = None,
+                       responder_reports: list[ResponderReport] | None = None,
+                       hazard_type: HazardType | None = None) -> float
+    Estimates posterior probability in [0, 1] using Likelihood Weighting sampling.
+    Raises InvalidValueError if n_samples < 1, rng is not np.random.Generator, or arguments invalid.
+
+EXAMPLE USAGE
+from uncertainty.bayes_net import RoadBeliefNetwork, SensorReport, BayesNetParams
+import numpy as np
+
+bn = RoadBeliefNetwork()
+e = ("node_a", "node_b")
+rep = SensorReport(edge=e, blocked=True, confidence=0.9)
+prob = bn.exact_posterior(hazardous_neighbors=1, sensor_reports=[rep])
+rng = np.random.default_rng(42)
+sampled_prob = bn.likelihood_weighting(1000, rng, hazardous_neighbors=1, sensor_reports=[rep])
+
+LIMITATIONS / KNOWN ISSUES
+- Assumes conditional independence between multiple sensor reports on the same edge.
+- Road-to-road hazard correlations are summarized via adjacent hazardous neighbor counts.
+
+CHANGELOG
+2026-10-11, Tarun, initial implementation of Bayesian network and inference.
+

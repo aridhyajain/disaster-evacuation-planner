@@ -1,0 +1,30 @@
+FILE / PHASE / AUTHOR
+tests/test_belief_view.py / Phase 3 / Tarun
+
+PURPOSE
+Unit test suite verifying BeliefWorldView, extended Observation fields,
+and Phase 3 Actions (Broadcast, ClearRoad).
+
+DEPENDS ON
+agents/base.py
+search/world_view.py
+search/algorithms.py
+search/cost.py
+env/graph.py
+pytest
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_belief_world_view_satisfies_protocol: Verifies WorldView protocol satisfaction.
+- test_belief_world_view_defaults_and_symmetry: Verifies symmetric queries and defaults.
+- test_belief_world_view_mutators_and_threshold: Checks belief updates and threshold triggers.
+- test_belief_world_view_validation: Ensures bad parameters and probability violations raise InvalidValueError.
+- test_planners_run_with_belief_world_view: Validates that A* plans using beliefs and routes around believed blockages.
+- test_observation_backward_compatibility_and_defaults: Checks that (time, node) constructor works with defaults.
+- test_phase_3_actions: Verifies Broadcast and ClearRoad actions are frozen Action subclasses.
+
+CHANGELOG
+2026-10-11, Tarun, initial test suite for BeliefWorldView and Phase 3 actions.
+

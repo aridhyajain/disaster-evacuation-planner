@@ -123,12 +123,12 @@ Creates n_agents evacuees with ids 0 .. n_agents-1.
 
 --- spawn_coordinated_agents(env, n_agents, rng, reservations, shelters,
                              cost_params=CostParams(), goals=None,
-                             retry_interval=5, wait_cost=None)
-                             -> list[CoordinatedAgent]   (Phase 2) -------------
+                             retry_interval=5, wait_cost=None, view=None)
+                             -> list[CoordinatedAgent]   (Phase 2 / Phase 3) ----
 Creates n_agents CoordinatedAgent (ids 0 .. n-1) with EXACTLY the start nodes
 spawn_agents would draw from the same Generator state (same single
 rng.integers call). All share reservations and shelters; each gets its own
-TrueWorldView(env), env.graph as topology reference and
+TrueWorldView(env) (or custom view), env.graph as topology reference and
 TraversalTimes.from_environment(env) as road timing (not the environment,
 DD-016). wait_cost None means env.speed (DD-026).
   raises:  as spawn_agents, plus anything CoordinatedAgent rejects.
@@ -268,3 +268,6 @@ CHANGELOG
                      spawn_coordinated_agents, mobility_rng, COORDINATED_LABEL;
                      the start-node draw moved into the shared helper
                      _start_nodes (same draw). Recorded in HANDOFF.md (rule g).
+2026-10-11  Tarun    Phase 3: build_scenario gains belief_view, n_responders,
+                     comms_radius, and comms_loss; added comms_rng, responder_rng,
+                     and spawn_responders; spawn_agents accepts custom view.

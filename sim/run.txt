@@ -54,6 +54,10 @@ OPTIONS
                     third random stream (sim/scenario.txt). Only the
                     coordinated method uses mobility class (PriorityOrder);
                     a baseline run is identical with or without it.
+--belief            belief-based world view (Phase 3): build_scenario(...,
+                    belief_view=True); agents plan using BeliefWorldView.
+--responders N      number of emergency responder agents to spawn, int >= 0
+                    (default 0) (Phase 3).
 --animate           open an interactive window (needs a display).
 --gif PATH          write an animated GIF (name must end in .gif).
 --gif-step N        with --gif: use every Nth timestep as a frame, int >= 1.
@@ -208,3 +212,6 @@ CHANGELOG
                      format_summary gains coordinated=False (keyword, default
                      keeps the Phase 1 text). Without the new options every
                      run and every summary is exactly as before.
+2026-10-11  Tarun    Phase 3: options --belief and --responders N; passed to
+                     build_scenario.
+
