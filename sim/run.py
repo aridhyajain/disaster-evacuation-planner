@@ -152,6 +152,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "--planner astar and no --static")
     parser.add_argument("--vulnerable", type=unit_float, default=0.0, metavar="P",
                         help="share of vulnerable agents (mobility class 1), 0..1 (default 0)")
+    parser.add_argument("--belief", action="store_true",
+                        help="belief-based world view (Phase 3): agents plan using BeliefWorldView")
+    parser.add_argument("--responders", type=int_at_least(0), default=0, metavar="N",
+                        help="number of emergency responder agents to spawn (default 0)")
     parser.add_argument("--animate", action="store_true",
                         help="open an interactive animation window after the run")
     parser.add_argument("--gif", type=output_path(".gif"), default=None, metavar="PATH",
@@ -280,6 +284,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             cutoff=args.cutoff,
             coordinated=args.coordinated,
             vulnerable_share=args.vulnerable,
+            belief_view=args.belief,
+            n_responders=args.responders,
         )
     except (InvalidValueError, MapFormatError, FileNotFoundError) as error:
         print(f"error: {error}", file=sys.stderr)

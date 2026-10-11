@@ -1,0 +1,25 @@
+FILE / PHASE / AUTHOR
+tests/test_phase3_experiments.py / Phase 3 / Tarun
+
+PURPOSE
+Unit test suite verifying Phase 3 experimental harness methods (belief, responder),
+scenario builds with belief views and responders, and belief accuracy reports.
+
+DEPENDS ON
+eval/harness.py
+eval/belief_metrics.py
+sim/scenario.py
+pytest
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_phase3_methods_available: Checks that method_by_label resolves "belief" and "responder".
+- test_run_one_belief_and_responder: Executes run_one for both new methods.
+- test_compare_with_phase3_methods: Tests multi-seed comparison with Phase 3 methods.
+- test_belief_accuracy_metrics: Verifies calculation of precision, recall, accuracy, and F1.
+
+CHANGELOG
+2026-10-11, Tarun, initial test suite for Phase 3 evaluation harness extensions.
+

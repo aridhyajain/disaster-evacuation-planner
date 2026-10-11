@@ -51,18 +51,28 @@ class Method:
         planner: Planner name passed to ``build_scenario``.
         replan: Replanning flag passed to ``build_scenario``.
         coordinated: ``coordinated`` flag passed to ``build_scenario``.
+        belief_view: ``belief_view`` flag passed to ``build_scenario`` (Phase 3).
+        n_responders: Number of responder agents (Phase 3).
     """
 
     label: str
     planner: str
     replan: bool
     coordinated: bool = False
+    belief_view: bool = False
+    n_responders: int = 0
 
 
 # The methods of the harness, in table order: the four of quick_compare, then coordinated.
 METHODS: tuple[Method, ...] = tuple(
     Method(label, planner, replan) for label, planner, replan in QUICK_METHODS
 ) + (Method("coordinated", "astar", True, coordinated=True),)
+
+# Complete registry of methods (including Phase 3 additions).
+REGISTRY: tuple[Method, ...] = METHODS + (
+    Method("belief", "astar", True, belief_view=True),
+    Method("responder", "astar", True, belief_view=True, n_responders=2),
+)
 
 # The columns: the ten of quick_compare (same keys, headers and meanings), then two more.
 COLUMNS: tuple[tuple[str, str, str], ...] = QUICK_COLUMNS + (
@@ -77,17 +87,21 @@ TWO_DECIMALS: Mapping[str, int] = MappingProxyType({"mean_exposure": 2, "mean_co
 
 @dataclass(frozen=True)
 class HarnessRow(ComparisonRow):
-    """A ``ComparisonRow`` extended with the Phase 2 fields.
+    """A ``ComparisonRow`` extended with the Phase 2 and Phase 3 fields.
 
     Attributes (in addition to those of ``ComparisonRow``):
         coordinated: The ``coordinated`` flag of the method.
         mean_exposure: ``Stat`` of ``RunResult.mean_exposure``.
         mean_congestion: ``Stat`` of ``RunResult.mean_congestion``.
+        belief_view: The ``belief_view`` flag of the method.
+        n_responders: Number of responder agents.
     """
 
     coordinated: bool
     mean_exposure: Stat
     mean_congestion: Stat
+    belief_view: bool = False
+    n_responders: int = 0
 
 
 def method_by_label(label: str) -> Method:
@@ -96,11 +110,11 @@ def method_by_label(label: str) -> Method:
     Raises:
         InvalidValueError: If there is no such method.
     """
-    for method in METHODS:
+    for method in REGISTRY:
         if method.label == label:
             return method
     raise InvalidValueError(
-        f"unknown method {label!r}; choose from {', '.join(m.label for m in METHODS)}"
+        f"unknown method {label!r}; choose from {', '.join(m.label for m in REGISTRY)}"
     )
 
 
@@ -131,6 +145,8 @@ def run_one(
         cutoff=cutoff,
         coordinated=method.coordinated,
         vulnerable_share=vulnerable_share,
+        belief_view=method.belief_view,
+        n_responders=method.n_responders,
     ).run()
 
 
@@ -205,6 +221,8 @@ def aggregate(method: Method, results: Sequence[RunResult]) -> HarnessRow:
         coordinated=method.coordinated,
         mean_exposure=_stat([r.mean_exposure for r in results]),
         mean_congestion=_stat([r.mean_congestion for r in results]),
+        belief_view=getattr(method, "belief_view", False),
+        n_responders=getattr(method, "n_responders", 0),
     )
 
 

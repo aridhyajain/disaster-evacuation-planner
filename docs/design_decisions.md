@@ -816,12 +816,78 @@ each API are in the per-file `.txt` docs.
   an engine branch that nothing exercises.
 - **Affects:** Phase 3: `Broadcast` (communication) and `ClearRoad` (responders) remain
   the first new actions. Follow HANDOFF section 5 for them.
-- **See:** `agents/base.txt`, `sim/engine.txt`.
+### DD-032 — Bayesian uncertainty model and likelihood weighting
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Implement a transparent Bayesian Network and Likelihood Weighting inference
+  in `uncertainty/bayes_net.py` using NumPy without large third-party probabilistic libraries.
+  Models prior blockage risk, neighboring hazard spread influences, noisy sensor observations,
+  and high-fidelity responder reports. Provides both exact analytical posteriors and particle-based
+  likelihood weighting.
+- **Why:** Keeps the implementation fast, transparent, reproducible, and self-contained within
+  the project virtual environment.
+- **Affects:** Phase 3 belief-based planning (`BeliefWorldView`), observation updates, and experiments.
+- **See:** `uncertainty/bayes_net.txt`, `tests/test_bayes_net.py`.
+
+### DD-033 — BeliefWorldView satisfies WorldView protocol without hidden-state peeking
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Implement `BeliefWorldView` adhering to the frozen `WorldView` protocol
+  (`risk`, `congestion`, `is_blocked`). `risk(u, v)` returns the posterior probability of blockage,
+  `is_blocked(u, v)` evaluates whether risk exceeds `block_threshold`, and `congestion(u, v)` returns
+  believed congestion. Queries are strictly canonicalized via `edge_key(u, v)` to guarantee symmetry.
+  The view never peeks at hidden environment hazard or occupancy.
+- **Why:** Fulfills DD-006: planning algorithms accept a different view without altering search code.
+- **Affects:** Planners (`astar`, `space_time_astar`, `bfs`, `ucs`) when run under uncertainty.
+- **See:** `search/world_view.txt`, `tests/test_belief_view.py`.
+
+### DD-034 — Observation extended with backward-compatible defaults
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Add optional fields to `Observation` (`observed_edges`, `sensor_reports`,
+  `responder_reports`, `messages`), all defaulted to empty tuples `()`.
+- **Why:** Preserves 100% backward compatibility with Phase 1 and Phase 2 constructors
+  `Observation(time, node)` while delivering sensing and comms in Phase 3.
+- **Affects:** `agents/base.py`, `sim/engine.py`.
+- **See:** `agents/base.txt`.
+
+### DD-035 — Communication bus, delivery timing (t -> t+1), and RNG isolation
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Messages broadcast during timestep `t` are buffered and delivered in agent observations
+  at timestep `t + 1`. Transmission is constrained by a local Euclidean communication radius, and
+  packet loss is sampled using dedicated RNG child stream 3 (`comms_rng`).
+- **Why:** Preserves the DD-012 timestep order (no instantaneous global information leaks) and maintains
+  RNG stream independence (DD-005, DD-015, DD-029).
+- **Affects:** `comms/bus.py`, `sim/engine.py`, `sim/scenario.py`.
+- **See:** `comms/bus.txt`, `tests/test_comms.py`.
+
+### DD-036 — Responder agents and ClearRoad engine dispatch
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Add frozen `Action` subclasses `ClearRoad(target)` and `Broadcast(message)`.
+  The simulation engine executes `ClearRoad` in Phase 3 by calling `HazardModel.clear(graph, u, v)`.
+  Responder agents are spawned using independent RNG child stream 4 (`responder_rng`).
+- **Why:** Agents never directly mutate the world (DD-016). Hazard clearing is carried out by
+  the engine through the verified environment hazard model.
+- **Affects:** `agents/responder.py`, `sim/engine.py`, `sim/scenario.py`.
+- **See:** `agents/responder.txt`, `tests/test_responder.py`.
+
+### DD-037 — Belief quality evaluation metrics
+
+- **Date / author:** 2026-10-11, Tarun (Phase 3)
+- **Decision:** Measure belief accuracy using `evaluate_belief_accuracy` (`eval/belief_metrics.py`),
+  calculating true positives, false positives, false negatives, precision, recall, accuracy, and F1
+  by comparing `BeliefWorldView.is_blocked` against `Environment.is_blocked`.
+- **Why:** Distinguishes evacuation success from belief fidelity.
+- **Affects:** `eval/harness.py`, `eval/belief_metrics.py`.
+- **See:** `eval/belief_metrics.txt`.
 
 ## Open items
 
 Status of each item is given in its entry: OI-001, OI-002 and OI-003 are resolved, OI-004 is
 open.
+
 
 ### OI-001 — Order of "leave" and "enter" within one timestep
 

@@ -548,4 +548,96 @@ with `save_map`.
 
 ## Phase 3
 
-To be written by Tarun at the end of the phase.
+Author: Tarun. Status: complete (2026-10-11), on branch `phase-3`.
+All Phase 1 and Phase 2 interfaces are preserved and continue to pass identically.
+
+### 1. What works
+
+- **Bayesian uncertainty model** (`uncertainty/bayes_net.py`).
+  A transparent, self-contained Bayesian network model and Likelihood Weighting
+  inference engine for road blockage estimation under uncertainty.
+  - Represents disaster spread factors, noisy sensors (`SensorReport`), and high-fidelity
+    responder observations (`ResponderReport`).
+  - Computes both exact analytical posteriors and particle-based likelihood weighting estimates.
+  - Strictly bound in $[0, 1]$, handles zero-weight edge cases, and uses explicit seeded
+    NumPy random generators.
+- **BeliefWorldView** (`search/world_view.py`).
+  Satisfies the runtime-checkable `WorldView` protocol without peeking at hidden environment
+  hazard or occupancy.
+  - `risk(u, v)` returns the posterior probability $P(\text{Blocked})$.
+  - `is_blocked(u, v)` compares posterior risk to a configurable threshold (`block_threshold`).
+  - `congestion(u, v)` returns believed congestion.
+  - Queries are canonicalized with `edge_key(u, v)` and symmetric.
+  - Supports belief collapse on direct observation (`observe_blocked`, `observe_cleared`).
+- **Observation extensions & Action types** (`agents/base.py`).
+  - `Observation` extended with optional defaults: `observed_edges`, `sensor_reports`,
+    `responder_reports`, and `messages`. All defaulted to `()`, maintaining 100% backward compatibility.
+  - Added new frozen `Action` subclasses: `Broadcast` and `ClearRoad`.
+- **Communication bus** (`comms/bus.py`).
+  - Models local broadcast within a configurable Euclidean communication radius.
+  - Stochastic message loss driven by independent child stream 3 (`comms_rng`).
+  - Timestep-delayed delivery (messages broadcast at $t$ arrive in observations at $t + 1$),
+    preserving DD-012 timestep order.
+- **Responder agents & engine execution** (`agents/responder.py` and `sim/engine.py`).
+  - `ResponderAgent` identifies blockages, navigates using A*, clears roads via `ClearRoad`,
+    and broadcasts clearance reports.
+  - Simulation engine executes `ClearRoad` in Phase 3 by calling `HazardModel.clear(graph, u, v)`.
+  - Responders spawned via independent child stream 4 (`responder_rng`).
+- **Belief quality evaluation metrics** (`eval/belief_metrics.py`).
+  - `evaluate_belief_accuracy` compares agent beliefs against ground-truth environment state,
+    reporting True/False Positives/Negatives, Accuracy, Precision, Recall, and F1 score.
+- **Evaluation harness extension** (`eval/harness.py`).
+  - Adds `belief` and `responder` methods to the evaluation suite.
+  - Preserves baseline rows and metrics.
+- **Tests.** 979 pytest tests passing (797 Phase 1 + 153 Phase 2 + 29 Phase 3), deterministic,
+  ~11 seconds on a laptop.
+
+### 2. How to run
+
+Setup is as in Phase 1 and 2, using the project virtual environment.
+
+**Tests:**
+```bash
+python -m pytest
+```
+Expect `979 passed` with no warnings or errors.
+
+**Phase 3 evaluation on harness:**
+```bash
+python -m eval.harness --map campus --agents 30 --seeds 5 --methods astar,coordinated,belief,responder
+```
+
+**Belief accuracy evaluation from Python:**
+```python
+from sim.scenario import build_scenario
+from eval.belief_metrics import evaluate_belief_accuracy
+
+sim = build_scenario("maps/campus.json", n_agents=30, seed=1, belief_view=True)
+report = evaluate_belief_accuracy(sim.env, sim.agents[0].view)
+print(f"Accuracy: {report.accuracy:.2f}, Precision: {report.precision:.2f}, Recall: {report.recall:.2f}")
+```
+
+### 3. Interfaces
+
+New in Phase 3:
+
+| Name | File | Purpose | Reference |
+|---|---|---|---|
+| `RoadBeliefNetwork`, `BayesNetParams`, `SensorReport`, `ResponderReport` | `uncertainty/bayes_net.py` | Bayesian blockage model, exact posterior & likelihood weighting | `uncertainty/bayes_net.txt` |
+| `BeliefWorldView` | `search/world_view.py` | Belief-based `WorldView` returning posterior risk | `search/world_view.txt` |
+| `CommunicationBus`, `Message` | `comms/bus.py` | Local-radius broadcast bus with packet loss and $t+1$ delivery | `comms/bus.txt` |
+| `ResponderAgent` | `agents/responder.py` | Patrol and hazard-clearing emergency responder | `agents/responder.txt` |
+| `evaluate_belief_accuracy`, `BeliefAccuracyReport` | `eval/belief_metrics.py` | Precision, recall, and F1 evaluation of blockage beliefs | `eval/belief_metrics.txt` |
+
+Additions to earlier interfaces (all additive with defaults):
+- `agents/base.py`: `Observation` gained `observed_edges`, `sensor_reports`, `responder_reports`, `messages`. Added `Broadcast` and `ClearRoad` actions.
+- `sim/engine.py`: `Simulation` gained `comms` argument; dispatches `ClearRoad` and `Broadcast` actions.
+- `sim/scenario.py`: `build_scenario` gained `belief_view`, `n_responders`, `comms_radius`, `comms_loss`. Added `comms_rng`, `responder_rng`, `spawn_responders`.
+- `eval/harness.py`: Added `belief` and `responder` methods to `REGISTRY`; `Method` and `HarnessRow` gained `belief_view` and `n_responders`.
+
+### 4. Known limitations
+
+- Communication radius is Euclidean distance between node coordinates without obstacle occlusion.
+- Responders clear one road adjacent to their node per timestep.
+- Bayesian network model assumes sensor reports on an edge are conditionally independent.
+

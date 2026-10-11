@@ -1,0 +1,25 @@
+FILE / PHASE / AUTHOR
+tests/test_comms.py / Phase 3 / Tarun
+
+PURPOSE
+Unit test suite verifying the communication bus and message mechanisms in comms/bus.py.
+
+DEPENDS ON
+comms/bus.py
+env/graph.py
+pytest
+numpy
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_message_validation: Ensures Message attributes and types are validated.
+- test_delivery_timing_and_outbox_buffering: Verifies messages are buffered and only delivered in the next step.
+- test_communication_radius_filter: Ensures messages outside Euclidean radius are omitted.
+- test_message_loss_and_reproducibility: Validates stochastic loss rates (0%, 100%, 50%) and RNG reproducibility.
+- test_no_self_delivery: Verifies that broadcasting agents do not receive their own transmissions.
+
+CHANGELOG
+2026-10-11, Tarun, initial test suite for communication bus.
+

@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from agents.base import Agent, AgentStatus, Move, Observation, Wait
+from agents.base import Agent, AgentStatus, Broadcast, ClearRoad, Move, Observation, Wait
 from agents.shelter import ShelterRegistry
 from env.environment import Environment, StepReport
 from env.graph import EdgeKey, InvalidValueError, NodeId, NodeType, edge_key
@@ -172,6 +172,7 @@ class Simulation:
         config: SimConfig = SimConfig(),
         order_key: Callable[[Agent], Any] | None = None,
         shelters: ShelterRegistry | None = None,
+        comms: Any = None,
     ) -> None:
         """Set up a run.
 
@@ -249,6 +250,7 @@ class Simulation:
         self._config = config
         self._order_key = order_key
         self._shelters = shelters
+        self._comms = comms
         self._transit: dict[int, _Transit] = {}
         self._metrics = MetricsCollector(
             graph, ids, config.effective_cutoff, seed=config.seed, planner=config.planner
@@ -290,6 +292,11 @@ class Simulation:
     def shelters(self) -> ShelterRegistry | None:
         """The shelter registry that decides admission, or ``None`` (Phase 1 rule)."""
         return self._shelters
+
+    @property
+    def comms(self) -> Any:
+        """The communication bus, or ``None``."""
+        return self._comms
 
     @property
     def time(self) -> int:
@@ -368,10 +375,17 @@ class Simulation:
             arrived.extend(self._admit_at_shelters(now))
 
         # 2. DECIDE: everyone plans against the same state, before anyone moves.
+        if self._comms is not None:
+            self._comms.advance_step()
         order = self._acting_order()
         for agent in order:
             if agent.status in (AgentStatus.AT_NODE, AgentStatus.STRANDED):
-                agent.perceive(Observation(time=now, node=agent.node))
+                messages = ()
+                if self._comms is not None:
+                    messages = tuple(
+                        self._comms.receive_for_node(agent.node, recipient_id=agent.agent_id)
+                    )
+                agent.perceive(Observation(time=now, node=agent.node, messages=messages))
                 agent.decide()
         stranded = tuple(
             agent.agent_id for agent in self._agents if agent.status is AgentStatus.STRANDED
@@ -386,6 +400,26 @@ class Simulation:
             action = agent.act()
             if isinstance(action, Wait):
                 waiting.append(agent.agent_id)
+            elif isinstance(action, ClearRoad):
+                origin, target = agent.node, action.target
+                if not graph.has_edge(origin, target):
+                    raise InvalidActionError(
+                        f"{agent!r} tried to clear road to {target!r}, which is not joined to "
+                        f"{origin!r} by a road"
+                    )
+                env.hazard_model.clear(graph, origin, target)
+            elif isinstance(action, Broadcast):
+                if self._comms is not None:
+                    from comms.bus import Message
+
+                    self._comms.broadcast(
+                        Message(
+                            sender_id=agent.agent_id,
+                            time=now,
+                            sender_node=agent.node,
+                            payload=action.message,
+                        )
+                    )
             elif isinstance(action, Move):
                 origin, target = agent.node, action.target
                 if not graph.has_edge(origin, target):

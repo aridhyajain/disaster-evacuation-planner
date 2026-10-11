@@ -108,19 +108,45 @@ TrueWorldView(env: Environment)
   enter_edge / leave_edge it returns the new values. To plan against a frozen
   state, build the view on env.copy().
 
+--- class BeliefWorldView --------------------------------------------------------
+BeliefWorldView(beliefs: dict[EdgeKey, float] | None = None,
+                congestions: dict[EdgeKey, float] | None = None,
+                block_threshold: float = 0.5,
+                default_risk: float = 0.05,
+                default_congestion: float = 0.0)
+  Belief-based view: the view of an agent planning under uncertainty.
+  inputs:  beliefs - optional initial EdgeKey -> P(Blocked) mapping.
+           congestions - optional initial EdgeKey -> believed congestion mapping.
+           block_threshold - threshold in (0, 1] above which a road is is_blocked.
+           default_risk - prior risk in [0, 1] for unobserved roads.
+           default_congestion - congestion in [0, 1] for unobserved roads.
+  raises:  InvalidValueError if any parameter is out of range or not a float.
+
+  risk(u, v) -> float        returns believed P(Blocked) for road u - v in [0, 1].
+  congestion(u, v) -> float  returns believed congestion in [0, 1].
+  is_blocked(u, v) -> bool   True iff risk(u, v) >= block_threshold.
+
+  Mutators for belief updating:
+  set_risk(u, v, risk_val: float) -> None
+  set_congestion(u, v, cong_val: float) -> None
+  observe_blocked(u, v) -> None (sets risk to 1.0)
+  observe_cleared(u, v) -> None (sets risk to 0.0)
+  all_beliefs() -> dict[EdgeKey, float]
+
 ================================================================================
 EXAMPLE USAGE
 ================================================================================
 from search.algorithms import astar
 from search.cost import CostParams
-from search.world_view import TrueWorldView
+from search.world_view import TrueWorldView, BeliefWorldView
 
 view = TrueWorldView(env)                      # env: an Environment
 result = astar(env.graph, "library_exit", None, view, CostParams())
 if view.is_blocked("admin", "auditorium"): ...
 
-# Phase 3: same search call, different view
-#   result = astar(env.graph, start, None, BeliefWorldView(agent_beliefs), params)
+# Phase 3: same search call, belief view
+b_view = BeliefWorldView({("admin", "auditorium"): 0.8}, block_threshold=0.6)
+result = astar(env.graph, "admin", None, b_view, CostParams())
 
 ================================================================================
 LIMITATIONS / KNOWN ISSUES
@@ -152,3 +178,5 @@ CHANGELOG
 2026-10-11  Ratul    Documentation only (Phase 2): USED BY lists the Phase 2
                      modules; 'Planned' notes replaced by what Phase 2 built.
                      No behaviour change in this file's module.
+2026-10-11  Tarun    Phase 3: Added BeliefWorldView with posterior risk,
+                     configurable block threshold, and belief update mutators.

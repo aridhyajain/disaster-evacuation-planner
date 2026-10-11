@@ -69,14 +69,18 @@ CLASSES AND FUNCTIONS
              when a route exists.
 
 --- class Observation   (frozen dataclass) -----------------------------------------
-Observation(time: int, node: NodeId)
-  time  the simulation clock of the current timestep, >= 0
-  node  the node the agent is at
-  Immutable; compared by value.
-  PHASE 3 WILL ADD FIELDS (observed edges, received messages). Every new field
-  must have a default, so that Observation(time, node) keeps working and code
-  that reads only .time and .node is unaffected. Tested with a subclass that
-  adds two defaulted fields.
+Observation(time: int, node: NodeId,
+            observed_edges: tuple[Any, ...] = (),
+            sensor_reports: tuple[Any, ...] = (),
+            responder_reports: tuple[Any, ...] = (),
+            messages: tuple[Any, ...] = ())
+  time               the simulation clock of the current timestep, >= 0
+  node               the node the agent is at
+  observed_edges     edges directly observed by the agent in its perception radius
+  sensor_reports     sensor reports received for this timestep
+  responder_reports  responder reports received for this timestep
+  messages           broadcast messages received for this timestep
+  Immutable; compared by value. Defaults preserve compatibility with Phase 1/2.
 
 --- class Action   (frozen dataclass) ----------------------------------------------
 Action()
@@ -88,6 +92,14 @@ Wait()
   Stay at the current node for this timestep.
 --- class Move(Action) -------------------------------------------------------------
 Move(target: NodeId)
+  Try to enter the road from the current node to target.
+--- class Broadcast(Action) --------------------------------------------------------
+Broadcast(message: Any)
+  Broadcast a communication message over the local communication bus.
+--- class ClearRoad(Action) --------------------------------------------------------
+ClearRoad(target: NodeId)
+  Clear the hazard of the road between the agent's current node and target.
+
   target  a node joined to the agent's current node by a road. The engine
           raises InvalidActionError if it is not.
   A Move is a REQUEST: it succeeds only if Environment.can_enter says so.
@@ -200,3 +212,6 @@ CHANGELOG
                      (ClassVar[bool], False) for Simulation(shelters=...).
                      Additive; no existing behaviour changed. USED BY and the
                      mobility_class notes updated.
+2026-10-11  Tarun    Phase 3: Extended Observation with observed_edges,
+                     sensor_reports, responder_reports, messages; added Action
+                     subclasses Broadcast and ClearRoad.

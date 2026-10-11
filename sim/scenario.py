@@ -39,16 +39,18 @@ import numpy as np
 from agents.base import Agent
 from agents.coordinated import CoordinatedAgent
 from agents.evacuee import EvacueeAgent
+from agents.responder import ResponderAgent
 from agents.shelter import ShelterRegistry
+from comms.bus import CommunicationBus
 from coordination.priority import PriorityOrder
 from coordination.reservation import ReservationTable
 from env.environment import Environment
-from env.graph import InvalidValueError, NodeId, RoadGraph, load_map
+from env.graph import EdgeKey, InvalidValueError, NodeId, RoadGraph, edge_key, load_map
 from env.hazard import HazardModel, HazardParams, HazardType
 from search.algorithms import SearchFunction, astar, bfs, ucs
 from search.cost import CostParams
 from search.space_time import TraversalTimes
-from search.world_view import TrueWorldView
+from search.world_view import BeliefWorldView, TrueWorldView, WorldView
 from sim.engine import SimConfig, Simulation
 
 # Planner names accepted by ``build_scenario`` (read-only).
@@ -89,6 +91,24 @@ def mobility_rng(seed: int) -> np.random.Generator:
     return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(3)[2])
 
 
+def comms_rng(seed: int) -> np.random.Generator:
+    """The fourth stream of ``seed``: child 3 of ``SeedSequence(seed).spawn(4)``.
+
+    Used for stochastic message loss on the communication bus.
+    """
+    _require_count("seed", seed)
+    return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(4)[3])
+
+
+def responder_rng(seed: int) -> np.random.Generator:
+    """The fifth stream of ``seed``: child 4 of ``SeedSequence(seed).spawn(5)``.
+
+    Used for spawning responder agents independently of evacuees.
+    """
+    _require_count("seed", seed)
+    return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(5)[4])
+
+
 def _start_nodes(env: Environment, n_agents: int, rng: np.random.Generator) -> list[NodeId]:
     """Validate the spawning arguments and draw the start nodes (one ``rng.integers`` call).
 
@@ -125,19 +145,21 @@ def spawn_agents(
     replan: bool = True,
     goals: Iterable[NodeId] | None = None,
     retry_interval: int = 5,
+    view: WorldView | None = None,
 ) -> list[EvacueeAgent]:
     """Create ``n_agents`` evacuees (ids 0 .. n-1) at random non-shelter nodes.
 
     The start nodes are drawn uniformly WITH replacement from the non-shelter nodes in map
     order, with a single ``rng.integers`` call. Nodes have no capacity limit, so several
-    agents may start at the same node. Each agent gets its own ``TrueWorldView(env)`` and
-    ``env.graph`` as its topology reference.
+    agents may start at the same node. Each agent gets its own ``TrueWorldView(env)`` (or
+    custom ``view``) and ``env.graph`` as its topology reference.
 
     Args:
         env: The environment the agents will move in.
         n_agents: Number of agents (int >= 0).
         rng: The AGENT Generator. Must not be ``env.rng`` (RNG isolation).
         planner, cost_params, replan, goals, retry_interval: Passed to every ``EvacueeAgent``.
+        view: Optional custom WorldView (e.g. BeliefWorldView); defaults to TrueWorldView(env).
 
     Raises:
         InvalidValueError: If an argument has the wrong type, ``rng`` is ``env.rng``, or
@@ -149,7 +171,7 @@ def spawn_agents(
             agent_id,
             start,
             env.graph,
-            TrueWorldView(env),
+            TrueWorldView(env) if view is None else view,
             planner=planner,
             params=cost_params,
             goals=goals,
@@ -157,6 +179,31 @@ def spawn_agents(
             retry_interval=retry_interval,
         )
         for agent_id, start in enumerate(starts)
+    ]
+
+
+def spawn_responders(
+    env: Environment,
+    n_responders: int,
+    rng: np.random.Generator,
+    start_id: int = 0,
+    cost_params: CostParams = CostParams(),
+    targets: Iterable[EdgeKey] | None = None,
+    view: WorldView | None = None,
+) -> list[ResponderAgent]:
+    """Create ``n_responders`` responder agents at random non-shelter nodes."""
+    starts = _start_nodes(env, n_responders, rng)
+    v = TrueWorldView(env) if view is None else view
+    return [
+        ResponderAgent(
+            agent_id=start_id + i,
+            start_node=start,
+            graph=env.graph,
+            view=v,
+            params=cost_params,
+            targets=targets,
+        )
+        for i, start in enumerate(starts)
     ]
 
 
@@ -170,14 +217,15 @@ def spawn_coordinated_agents(
     goals: Iterable[NodeId] | None = None,
     retry_interval: int = 5,
     wait_cost: float | None = None,
+    view: WorldView | None = None,
 ) -> list[CoordinatedAgent]:
     """Create ``n_agents`` coordinated evacuees (ids 0 .. n-1) at random non-shelter nodes.
 
     The start nodes are drawn exactly as in ``spawn_agents`` (same single ``rng.integers``
     call), so the same Generator state gives the same start nodes for both kinds of agent.
     All agents share ``reservations`` and ``shelters``; each gets its own
-    ``TrueWorldView(env)``, ``env.graph`` as its topology reference and the road timing as a
-    ``TraversalTimes`` (not the environment itself, DD-016).
+    ``TrueWorldView(env)`` (or custom ``view``), ``env.graph`` as its topology reference and
+    the road timing as a ``TraversalTimes`` (not the environment itself, DD-016).
 
     Args:
         env: The environment the agents will move in.
@@ -188,6 +236,7 @@ def spawn_coordinated_agents(
         cost_params, goals, retry_interval: Passed to every ``CoordinatedAgent``.
         wait_cost: Cost of one timestep of waiting; ``None`` means ``env.speed``, the length
             a free road takes in one timestep (DD-026).
+        view: Optional custom WorldView (e.g. BeliefWorldView); defaults to TrueWorldView(env).
 
     Raises:
         InvalidValueError: As ``spawn_agents``, or for a bad ``wait_cost`` or registry.
@@ -197,12 +246,13 @@ def spawn_coordinated_agents(
         return []
     times = TraversalTimes.from_environment(env)
     cost_of_waiting = env.speed if wait_cost is None else wait_cost
+    v = TrueWorldView(env) if view is None else view
     return [
         CoordinatedAgent(
             agent_id,
             start,
             env.graph,
-            TrueWorldView(env),
+            v,
             reservations,
             shelters,
             times,
@@ -233,6 +283,10 @@ def build_scenario(
     coordinated: bool = False,
     vulnerable_share: float = 0.0,
     wait_cost: float | None = None,
+    belief_view: bool = False,
+    n_responders: int = 0,
+    comms_radius: float = float("inf"),
+    comms_loss: float = 0.0,
 ) -> Simulation:
     """Build a ready-to-run ``Simulation`` from a map, a number of agents and a seed.
 
@@ -307,7 +361,7 @@ def build_scenario(
     else:
         graph = load_map(map_path_or_graph)
     env_rng, agent_rng = scenario_rngs(seed)
-    label = COORDINATED_LABEL if coordinated else planner
+    label = COORDINATED_LABEL if coordinated else ("belief" if belief_view else planner)
     config = SimConfig(max_steps=max_steps, cutoff=cutoff, seed=int(seed), planner=label)
 
     env = Environment(graph, HazardModel(hazard_params), env_rng, speed)
@@ -316,6 +370,12 @@ def build_scenario(
     else:
         env.hazard_model.ignite_random(graph, n_ignitions, env.rng)
 
+    comms: CommunicationBus | None = None
+    if n_responders > 0 or comms_loss > 0.0 or math.isfinite(comms_radius) or belief_view:
+        comms = CommunicationBus(graph, comms_rng(seed), radius=comms_radius, loss_rate=comms_loss)
+
+    agent_view = BeliefWorldView(default_risk=0.05, block_threshold=0.5) if belief_view else None
+
     agents: list[Agent]
     shelters: ShelterRegistry | None = None
     if coordinated:
@@ -323,20 +383,31 @@ def build_scenario(
         agents = list(
             spawn_coordinated_agents(
                 env, n_agents, agent_rng, ReservationTable(graph), shelters,
-                cost_params=cost_params, wait_cost=wait_cost,
+                cost_params=cost_params, wait_cost=wait_cost, view=agent_view,
             )
         )
         if order_key is None:
-            order_key = PriorityOrder(graph, TrueWorldView(env), lambda: env.time)
+            order_view = agent_view if agent_view is not None else TrueWorldView(env)
+            order_key = PriorityOrder(graph, order_view, lambda: env.time)
     else:
         agents = list(
             spawn_agents(
                 env, n_agents, agent_rng, planner=PLANNERS[planner], cost_params=cost_params,
-                replan=replan,
+                replan=replan, view=agent_view,
             )
         )
+
+    if n_responders > 0:
+        resps = spawn_responders(
+            env, n_responders, responder_rng(seed), start_id=len(agents),
+            cost_params=cost_params, targets=list(env.hazard_model.blocked_edges(graph)),
+            view=agent_view,
+        )
+        agents.extend(resps)
+
     if vulnerable_share > 0.0 and agents:
         vulnerable = mobility_rng(seed).random(len(agents)) < vulnerable_share
         for agent, is_vulnerable in zip(agents, vulnerable):
             agent.mobility_class = 1 if is_vulnerable else 0
-    return Simulation(env, agents, config, order_key=order_key, shelters=shelters)
+    return Simulation(env, agents, config, order_key=order_key, shelters=shelters, comms=comms)
+
