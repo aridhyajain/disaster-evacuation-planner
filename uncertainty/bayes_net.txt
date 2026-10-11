@@ -13,11 +13,10 @@ env/hazard.py
 numpy
 
 USED BY
-uncertainty/__init__.py
-search/world_view.py (or uncertainty/belief_view.py)
-agents/evacuee.py
-agents/responder.py
-sim/scenario.py
+uncertainty/sensing.py (BayesNetParams, RoadBeliefNetwork.prior_prob and
+  likelihood_weighting, SensorReport: the belief update of a simulation run)
+agents/responder.py (ResponderReport)
+tests/test_bayes_net.py, tests/test_responder.py, tests/test_sensing.py
 
 CLASSES AND FUNCTIONS
 SensorReport (frozen dataclass):
@@ -77,9 +76,16 @@ rng = np.random.default_rng(42)
 sampled_prob = bn.likelihood_weighting(1000, rng, hazardous_neighbors=1, sensor_reports=[rep])
 
 LIMITATIONS / KNOWN ISSUES
+- The network describes ONE road at ONE moment. Using it over the timesteps of
+  a run (carrying the belief forward, the spread term) is done by
+  uncertainty/sensing.py; see its .txt and DD-039.
+- exact_posterior and the responder_* rates are not used by any simulation
+  run: nothing feeds ResponderReports into a belief.
 - Assumes conditional independence between multiple sensor reports on the same edge.
 - Road-to-road hazard correlations are summarized via adjacent hazardous neighbor counts.
 
 CHANGELOG
 2026-10-11, Tarun, initial implementation of Bayesian network and inference.
-
+2026-10-12, Aridhya, documentation only (Phase 3 addendum): USED BY corrected (the
+  module was not imported by any simulation code before uncertainty/sensing.py);
+  two limitations added. No behaviour change.

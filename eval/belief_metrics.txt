@@ -12,8 +12,9 @@ env/graph.py
 search/world_view.py
 
 USED BY
-eval/harness.py
-tests/test_harness.py
+eval/experiments.py (score_blocked_beliefs)
+tests/test_phase3_experiments.py, tests/test_sensing.py
+(eval/harness.py does not import this module.)
 
 CLASSES AND FUNCTIONS
 BeliefAccuracyReport (frozen dataclass):
@@ -24,6 +25,19 @@ BeliefAccuracyReport (frozen dataclass):
 evaluate_belief_accuracy(env: Environment, view: BeliefWorldView) -> BeliefAccuracyReport:
   Compares view.is_blocked against env.is_blocked for all edges in env.graph.
   Raises InvalidValueError if env or view have invalid types.
+
+score_blocked_beliefs(edges, truly_blocked, view: BeliefWorldView) -> BeliefAccuracyReport:
+  The same counts and scores for a true state that is handed in: edges is
+  every road to score, truly_blocked the roads that are blocked in truth (in
+  either direction; roads outside edges are ignored). Used to score a belief
+  against the state of the timestep in which it was formed.
+  evaluate_belief_accuracy(env, view) is score_blocked_beliefs(env.graph.edges(),
+  the roads with env.is_blocked, view).
+  Raises InvalidValueError if view is not a BeliefWorldView.
+
+  Conventions (both functions): precision = 1.0 if nothing is believed
+  blocked, recall = 1.0 if nothing is blocked, accuracy = 1.0 for no roads,
+  f1 = 0.0 if precision + recall = 0.
 
 EXAMPLE USAGE
 from eval.belief_metrics import evaluate_belief_accuracy
@@ -36,4 +50,7 @@ LIMITATIONS / KNOWN ISSUES
 
 CHANGELOG
 2026-10-11, Tarun, initial implementation of belief accuracy evaluation metrics.
-
+2026-10-12, Aridhya, Phase 3 addendum: added score_blocked_beliefs (the scoring
+  loop of evaluate_belief_accuracy, for a given set of blocked roads);
+  evaluate_belief_accuracy now calls it and returns the same reports as
+  before. USED BY corrected.

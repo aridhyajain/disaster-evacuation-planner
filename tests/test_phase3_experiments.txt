@@ -16,10 +16,15 @@ pytest test runner
 
 TEST CASES
 - test_phase3_methods_available: Checks that method_by_label resolves "belief" and "responder".
-- test_run_one_belief_and_responder: Executes run_one for both new methods.
+- test_run_one_belief_and_responder: Executes run_one for both new methods. The
+  responder run has n_agents == 4: the RunResult counts the evacuees only, not
+  the 2 responders (DD-038).
 - test_compare_with_phase3_methods: Tests multi-seed comparison with Phase 3 methods.
 - test_belief_accuracy_metrics: Verifies calculation of precision, recall, accuracy, and F1.
 
 CHANGELOG
 2026-10-11, Tarun, initial test suite for Phase 3 evaluation harness extensions.
-
+2026-10-12, Aridhya, Phase 3 addendum: test_run_one_belief_and_responder expected
+  n_agents == 6 (4 evacuees + 2 responders); it now expects 4, because
+  responders are no longer counted as evacuees (bug fix DD-038). The full
+  experiments are tested in tests/test_experiments.py.

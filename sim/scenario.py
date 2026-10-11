@@ -52,6 +52,7 @@ from search.cost import CostParams
 from search.space_time import TraversalTimes
 from search.world_view import BeliefWorldView, TrueWorldView, WorldView
 from sim.engine import SimConfig, Simulation
+from uncertainty.sensing import BeliefSensing, BeliefTracker, SensorNetwork, noise_params
 
 # Planner names accepted by ``build_scenario`` (read-only).
 PLANNERS: Mapping[str, SearchFunction] = MappingProxyType({"bfs": bfs, "ucs": ucs, "astar": astar})
@@ -107,6 +108,24 @@ def responder_rng(seed: int) -> np.random.Generator:
     """
     _require_count("seed", seed)
     return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(5)[4])
+
+
+def sensor_rng(seed: int) -> np.random.Generator:
+    """The sixth stream of ``seed``: child 5 of ``SeedSequence(seed).spawn(6)``.
+
+    Used only for the noise of the road sensors (``sensor_noise``, DD-039).
+    """
+    _require_count("seed", seed)
+    return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(6)[5])
+
+
+def inference_rng(seed: int) -> np.random.Generator:
+    """The seventh stream of ``seed``: child 6 of ``SeedSequence(seed).spawn(7)``.
+
+    Used only for the likelihood-weighting samples of the belief update (DD-039).
+    """
+    _require_count("seed", seed)
+    return np.random.default_rng(np.random.SeedSequence(int(seed)).spawn(7)[6])
 
 
 def _start_nodes(env: Environment, n_agents: int, rng: np.random.Generator) -> list[NodeId]:
@@ -287,6 +306,7 @@ def build_scenario(
     n_responders: int = 0,
     comms_radius: float = float("inf"),
     comms_loss: float = 0.0,
+    sensor_noise: float | None = None,
 ) -> Simulation:
     """Build a ready-to-run ``Simulation`` from a map, a number of agents and a seed.
 
@@ -317,13 +337,27 @@ def build_scenario(
             (``mobility_class`` 1), drawn from ``mobility_rng(seed)``. 0 draws nothing.
         wait_cost: Coordinated agents only: cost of one timestep of waiting; ``None`` means
             the environment's speed (DD-026).
+        belief_view: ``True`` gives every agent one shared ``BeliefWorldView`` instead of a
+            ``TrueWorldView`` (Phase 3). ``RunResult.planner`` is then ``"belief"`` (unless
+            ``coordinated``).
+        n_responders: Number of ``ResponderAgent``s added after the evacuees (Phase 3).
+        comms_radius, comms_loss: Settings of the ``CommunicationBus`` (Phase 3).
+        sensor_noise: Belief runs only (DD-039). ``None`` (the default) builds no sensors:
+            nothing ever updates the belief view, exactly as before this parameter existed.
+            A number in [0, 0.5] puts one sensor on every road with
+            ``sensor_true_positive = 1 - sensor_noise`` and
+            ``sensor_false_positive = sensor_noise``, and a ``BeliefSensing`` that turns the
+            reports of every timestep into the shared belief (``Simulation(sensing=...)``).
+            The sensor noise is drawn from ``sensor_rng(seed)`` and the likelihood-weighting
+            samples from ``inference_rng(seed)``.
 
     Returns:
         A ``Simulation`` at clock 0 whose ``config`` carries ``seed`` and ``planner``.
 
     Raises:
         InvalidValueError: For an unknown planner name, ``coordinated`` combined with
-            another planner or ``replan=False``, or any argument out of range.
+            another planner or ``replan=False``, ``sensor_noise`` without ``belief_view``,
+            or any argument out of range.
         MapFormatError, FileNotFoundError: If the map file cannot be loaded.
         UnknownNodeError, UnknownEdgeError: If an ignition road does not exist.
     """
@@ -352,6 +386,11 @@ def build_scenario(
         )
     if wait_cost is not None and not coordinated:
         raise InvalidValueError("wait_cost is only used by coordinated agents (coordinated=True)")
+    sensor_params = None if sensor_noise is None else noise_params(sensor_noise)
+    if sensor_params is not None and not belief_view:
+        raise InvalidValueError(
+            "sensor_noise is only used by belief-based agents (belief_view=True)"
+        )
     if hazard_params is None:
         hazard_params = HazardParams.for_type(hazard_type)
     elif not isinstance(hazard_params, HazardParams):
@@ -375,6 +414,20 @@ def build_scenario(
         comms = CommunicationBus(graph, comms_rng(seed), radius=comms_radius, loss_rate=comms_loss)
 
     agent_view = BeliefWorldView(default_risk=0.05, block_threshold=0.5) if belief_view else None
+
+    sensing: BeliefSensing | None = None
+    if sensor_params is not None and agent_view is not None:
+        sensing = BeliefSensing(
+            SensorNetwork(
+                graph,
+                sensor_rng(seed),
+                sensor_params.sensor_true_positive,
+                sensor_params.sensor_false_positive,
+            ),
+            BeliefTracker(
+                graph, agent_view, sensor_params, inference_rng(seed), hazard_type=hazard_type
+            ),
+        )
 
     agents: list[Agent]
     shelters: ShelterRegistry | None = None
@@ -409,5 +462,7 @@ def build_scenario(
         vulnerable = mobility_rng(seed).random(len(agents)) < vulnerable_share
         for agent, is_vulnerable in zip(agents, vulnerable):
             agent.mobility_class = 1 if is_vulnerable else 0
-    return Simulation(env, agents, config, order_key=order_key, shelters=shelters, comms=comms)
+    return Simulation(
+        env, agents, config, order_key=order_key, shelters=shelters, comms=comms, sensing=sensing
+    )
 

@@ -1,0 +1,107 @@
+FILE:   tests/test_experiments.py
+PHASE:  3 addendum (the full experiments)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Tests for eval/experiments.py: the sweeps are the documented ones, a run
+without the swept settings equals the harness run, --quick finishes and writes
+the JSON, CSV and PNG files, the same call twice writes identical files, and
+the publishing step and the command-line errors behave as documented.
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_experiments.py
+27 tests, about 15 seconds (two complete --quick runs of about 5 seconds each),
+deterministic. Everything is written to pytest temporary folders: neither
+outputs/ nor docs/results/ is touched.
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: eval/experiments.py, eval/harness.py (REGISTRY, method_by_label,
+            run_one), env/graph.py (load_map, map_to_dict, InvalidValueError),
+            env/hazard.py; the maps campus and city_grid_tight; pytest;
+            contextlib, csv, dataclasses, io, json, pathlib (stdlib).
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers and fixtures
+  run_main(arguments) -> (exit code, stdout text)
+  quick (module-scoped fixture)   ONE --quick run of all four sweeps into a
+                                  temporary folder: (folder, printed text)
+  expected_files(name)            the file names one sweep must write
+
+What is swept
+  test_the_sweeps_and_methods_are_as_documented
+      the constants (sweep names, methods, the four value lists, default
+      noise 0.1); every method is a harness method; the belief-based methods of
+      the harness registry are exactly the swept ones of the noise sweep; the
+      points of agent_count, spread (0.10 is the fire preset, only spread_prob
+      differs) and noise; unknown sweep name
+  test_the_map_size_rule
+      agents 36 / 64 / 100 / 196, shelter capacity 13 / 23 / 35 / 69, total
+      capacity in [105 %, 110 %); the maps are written under <out>/maps, have
+      size*size nodes and 3 shelters; generating twice gives identical files;
+      the 10x10 map equals maps/city_grid_tight.json apart from its name
+  test_quick_sweeps_have_two_points_and_small_scenarios
+
+One run
+  test_without_the_swept_settings_a_run_equals_the_harness_run
+      for all five methods: run_scenario(...)[0] == harness.run_one(...), i.e.
+      sensor_noise=None leaves the existing scenario results unchanged
+  test_sensor_noise_reaches_only_the_belief_based_methods
+      astar ignores it; belief at noise 0.0 has accuracy (1, 1, 1)
+  test_hazard_params_reach_the_run
+  test_belief_accuracy_is_taken_at_the_end_of_the_evacuation
+      a run that lasts until max_steps is not scored on its trivial final state
+
+The quick run
+  test_quick_writes_the_json_csv_and_png_files     also: PNG signature, the
+                                                   two generated maps, no README
+  test_quick_json_has_mean_std_and_n_for_every_point_and_method
+      structure, the recorded command, point order, belief metrics only for
+      belief-based methods, belief F1 = 1.0 at noise 0, reference methods
+      identical at every noise level
+  test_quick_csv_has_the_same_numbers_as_the_json
+  test_the_same_call_twice_gives_identical_json_and_csv   (second quick run)
+  test_progress_and_tables_are_printed
+      one progress line per point; the expected duration exactly once, after
+      the first point
+
+Python interface
+  test_run_sweep_is_deterministic_and_serialises   also on_point, stat(),
+                                                   n_seeds validation
+  test_plot_metric_writes_a_png                    and rejects unknown metrics
+  test_publish_copies_the_files_and_writes_the_readme
+      into a temporary folder: copies, README lists every file and its
+      command, only the sweeps present, the headline table header
+
+Command line errors
+  test_command_line_rejects_bad_arguments          exit code 2; nothing written
+  test_an_unwritable_output_folder_gives_exit_code_1
+  test_the_module_has_no_pyplot_and_no_window
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_experiments.py -q
+venv/Scripts/python.exe -m pytest tests/test_experiments.py -k quick
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The full 20-seed experiments are NOT run by the tests (about 6 minutes); the
+  tests use --quick and single runs. The published numbers in docs/results/
+  are therefore not pinned by a test.
+- The plots are only checked for being non-trivial PNG files, not for what
+  they show.
+- test_belief_accuracy_is_taken_at_the_end_of_the_evacuation relies on one
+  pinned scenario (campus, 150 agents, seed 3, noise 0.4) in which some agents
+  never arrive.
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-12  Aridhya  Initial version (Phase 3 addendum).

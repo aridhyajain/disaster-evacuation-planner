@@ -22,6 +22,9 @@ tests/test_responder.py
 
 CLASSES AND FUNCTIONS
 ResponderAgent(Agent):
+  counts_as_evacuee = False (class attribute, DD-038): a responder is not an
+    evacuee. The engine never marks it ARRIVED (also not on a shelter node),
+    a run ends without it, and the RunResult does not count it.
   __init__(agent_id: int, start_node: NodeId, graph: RoadGraph, view: WorldView,
            planner: SearchFunction = astar, params: CostParams = CostParams(),
            targets: Iterable[EdgeKey] | None = None, can_broadcast: bool = True) -> None
@@ -31,6 +34,10 @@ ResponderAgent(Agent):
     Queues road for clearing.
   perceive(obs: Observation) -> None:
     Ingests messages and sensor reports to identify blocked roads.
+    Every road with a "blocked" SensorReport in obs.sensor_reports becomes a
+    target. The engine fills obs.sensor_reports only with
+    Simulation(sensing=...) (build_scenario(..., sensor_noise=x)); the reports
+    are the RAW noisy reports of all roads, not the fused belief.
   decide() -> None:
     Plans path to nearest target edge endpoint.
   act() -> Action:
@@ -46,7 +53,27 @@ responder = ResponderAgent(agent_id=99, start_node="depot", graph=graph,
 LIMITATIONS / KNOWN ISSUES
 - Responders clear one road adjacent to their node per timestep.
 - Re-ignition of cleared roads is governed by the environment hazard model.
+- Found on 2026-10-12 (Phase 3 addendum), not changed:
+  * Without sensors a responder only has the targets it was given at
+    construction. build_scenario passes the roads that are blocked at time 0;
+    for fire and flood the ignited road starts BELOW the block threshold, so
+    that list is empty and the responders stand still for the whole run.
+  * With sensors, targets come from raw sensor reports, so every false alarm
+    is a target: at sensor noise 0.1 on a 180-road map about 18 roads are
+    wrongly reported per timestep and the responders mostly "clear" roads
+    that were never blocked. Targets are never dropped when later reports say
+    the road is clear.
+  * ClearRoad sets the hazard of the road to 0 whatever it was; the
+    ResponderReport that is broadcast afterwards is not read by any agent or
+    by the belief update (uncertainty/sensing.txt).
+  * A responder cannot be used together with coordinated=True: Simulation
+    with a shelter registry rejects agents without shelter admission support.
 
 CHANGELOG
 2026-10-11, Tarun, initial implementation of responder agent.
-
+2026-10-12, Aridhya, Phase 3 addendum: counts_as_evacuee = False (DD-038). Before,
+  the engine treated a responder as an evacuee that never arrives: every run
+  with responders lasted max_steps, pct_evacuated could not reach 100 % and
+  each idle responder added one wait step per timestep. Behaviour of the
+  agent itself is unchanged. Limitations found while checking it are listed
+  above.

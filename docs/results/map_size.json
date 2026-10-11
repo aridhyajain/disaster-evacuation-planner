@@ -1,0 +1,1218 @@
+{
+  "sweep": "map_size",
+  "title": "map size",
+  "x_label": "Grid size (nodes = agents)",
+  "context": "generated grids, one agent per node, shelter capacity ~105 %, fire, sensor noise 0.1 for the belief methods",
+  "command": "python -m eval.experiments --sweeps map_size --seeds 20",
+  "quick": false,
+  "n_seeds": 20,
+  "seeds": "0..19",
+  "x_values": [
+    6,
+    8,
+    10,
+    14
+  ],
+  "x_ticks": [
+    "6x6",
+    "8x8",
+    "10x10",
+    "14x14"
+  ],
+  "methods": [
+    "static",
+    "astar",
+    "coordinated",
+    "belief",
+    "responder"
+  ],
+  "reference_methods": [],
+  "metrics": {
+    "pct_evacuated": {
+      "name": "Agents evacuated",
+      "unit": "% of agents"
+    },
+    "mean_evacuation_time": {
+      "name": "Mean evacuation time",
+      "unit": "timesteps"
+    },
+    "worst_evacuation_time": {
+      "name": "Worst evacuation time",
+      "unit": "timesteps"
+    },
+    "total_wait_steps": {
+      "name": "Waiting",
+      "unit": "agent-timesteps per run"
+    },
+    "shelter_capacity_violations": {
+      "name": "Shelter capacity violations",
+      "unit": "agents beyond capacity"
+    },
+    "total_nodes_expanded": {
+      "name": "Search effort",
+      "unit": "nodes expanded per run"
+    },
+    "mean_exposure": {
+      "name": "Hazard exposure",
+      "unit": "cumulative hazard per agent"
+    },
+    "replans": {
+      "name": "Replans (without no_plan retries)",
+      "unit": "replans per run"
+    },
+    "belief_precision": {
+      "name": "Belief precision",
+      "unit": "0 to 1"
+    },
+    "belief_recall": {
+      "name": "Belief recall",
+      "unit": "0 to 1"
+    },
+    "belief_f1": {
+      "name": "Belief accuracy (F1)",
+      "unit": "0 to 1"
+    }
+  },
+  "points": [
+    {
+      "x": 6,
+      "tick": "6x6",
+      "method": "static",
+      "reference": false,
+      "map": "grid_6x6",
+      "n_agents": 36,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 2.7750000000000004,
+          "std": 0.1790932688862534,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 5.05,
+          "std": 0.22360679774997896,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.05,
+          "std": 0.22360679774997896,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 3.8,
+          "std": 3.0539017321246082,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 179.95,
+          "std": 24.18236634627106,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.010972222222222222,
+          "std": 0.01900025221268258,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 6,
+      "tick": "6x6",
+      "method": "astar",
+      "reference": false,
+      "map": "grid_6x6",
+      "n_agents": 36,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 2.7750000000000004,
+          "std": 0.1790932688862534,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 5.05,
+          "std": 0.22360679774997896,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.05,
+          "std": 0.22360679774997896,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 3.8,
+          "std": 3.0539017321246082,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 179.95,
+          "std": 24.18236634627106,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.010972222222222222,
+          "std": 0.01900025221268258,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 6,
+      "tick": "6x6",
+      "method": "coordinated",
+      "reference": false,
+      "map": "grid_6x6",
+      "n_agents": 36,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 3.1097222222222225,
+          "std": 0.4020814711245749,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 6.45,
+          "std": 1.6050905860647506,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 225.65,
+          "std": 60.80969019040165,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.01111111111111111,
+          "std": 0.015609763526361566,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 6,
+      "tick": "6x6",
+      "method": "belief",
+      "reference": false,
+      "map": "grid_6x6",
+      "n_agents": 36,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 2.8277777777777775,
+          "std": 0.26098354479980207,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 5.45,
+          "std": 1.190974832912761,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.35,
+          "std": 1.3484884325167863,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 3.9,
+          "std": 2.9717972587928037,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 175.5,
+          "std": 27.392853466782746,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.019583333333333335,
+          "std": 0.0417443233447851,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.8,
+          "std": 2.3530495331087184,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.5976190476190476,
+          "std": 0.438951163435218,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.6125,
+          "std": 0.4477649171748849,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.540079365079365,
+          "std": 0.40922543416552476,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 6,
+      "tick": "6x6",
+      "method": "responder",
+      "reference": false,
+      "map": "grid_6x6",
+      "n_agents": 36,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 2.8277777777777775,
+          "std": 0.26098354479980207,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 5.45,
+          "std": 1.190974832912761,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.35,
+          "std": 1.3484884325167863,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 3.9,
+          "std": 2.9717972587928037,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 175.5,
+          "std": 27.392853466782746,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.019583333333333335,
+          "std": 0.0417443233447851,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.8,
+          "std": 2.3530495331087184,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.5976190476190476,
+          "std": 0.438951163435218,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.575,
+          "std": 0.4666510022433648,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.4972222222222221,
+          "std": 0.4190380859526761,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 8,
+      "tick": "8x8",
+      "method": "static",
+      "reference": false,
+      "map": "grid_8x8",
+      "n_agents": 64,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.6875,
+          "std": 1.0872693342788429,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 3.970915463179807,
+          "std": 0.20291506386773367,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 8.05,
+          "std": 0.9445132413883326,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 63.75,
+          "std": 205.9953691354812,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.2,
+          "std": 2.8209740758897635,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 533.95,
+          "std": 52.45195796857199,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.020078125000000006,
+          "std": 0.04223552030667621,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 8,
+      "tick": "8x8",
+      "method": "astar",
+      "reference": false,
+      "map": "grid_8x8",
+      "n_agents": 64,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 4.00234375,
+          "std": 0.22139350785586212,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 8.55,
+          "std": 2.0124611797498106,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 5.05,
+          "std": 4.358597070279911,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.25,
+          "std": 2.807414993792051,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 536.55,
+          "std": 53.76603799895677,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.022343750000000002,
+          "std": 0.049084704160927674,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.35,
+          "std": 1.3484884325167863,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 8,
+      "tick": "8x8",
+      "method": "coordinated",
+      "reference": false,
+      "map": "grid_8x8",
+      "n_agents": 64,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 4.371875,
+          "std": 0.2825991034831386,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 9.8,
+          "std": 2.9127668163304437,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 0.2,
+          "std": 0.4103913408340617,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 746.05,
+          "std": 176.66485517111653,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.024609375,
+          "std": 0.04145742245043164,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.5,
+          "std": 1.2773327473170102,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 8,
+      "tick": "8x8",
+      "method": "belief",
+      "reference": false,
+      "map": "grid_8x8",
+      "n_agents": 64,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 4.02265625,
+          "std": 0.2726892958974361,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 8.05,
+          "std": 1.3168942730211068,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 3.0,
+          "std": 3.8797721039962343,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.3,
+          "std": 2.6576602293628206,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 522.5,
+          "std": 68.07542256860943,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.024609375000000003,
+          "std": 0.03719681094737296,
+          "n": 20
+        },
+        "replans": {
+          "mean": 2.1,
+          "std": 2.468752081944492,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.5889652738565782,
+          "std": 0.2635974609054425,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9648809523809524,
+          "std": 0.07484269615773133,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.695816658531667,
+          "std": 0.2240134180261926,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 8,
+      "tick": "8x8",
+      "method": "responder",
+      "reference": false,
+      "map": "grid_8x8",
+      "n_agents": 64,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 100.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 4.02265625,
+          "std": 0.2726892958974361,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 8.05,
+          "std": 1.3168942730211068,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 3.0,
+          "std": 3.8797721039962343,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.3,
+          "std": 2.6576602293628206,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 522.5,
+          "std": 68.07542256860943,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.024609375000000003,
+          "std": 0.03719681094737296,
+          "n": 20
+        },
+        "replans": {
+          "mean": 2.1,
+          "std": 2.468752081944492,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.5803627893845285,
+          "std": 0.26452832056737924,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9648809523809524,
+          "std": 0.07484269615773133,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.68836665527455,
+          "std": 0.22533745707153846,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 10,
+      "tick": "10x10",
+      "method": "static",
+      "reference": false,
+      "map": "grid_10x10",
+      "n_agents": 100,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 97.9,
+          "std": 5.857069502566513,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 6.113270325203252,
+          "std": 0.7790368377349777,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 17.15,
+          "std": 3.013565819319104,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 742.55,
+          "std": 1691.5405458992263,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 5.7,
+          "std": 3.7988918051674516,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 1162.1,
+          "std": 101.49353103575254,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.02595,
+          "std": 0.05697596446147962,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 10,
+      "tick": "10x10",
+      "method": "astar",
+      "reference": false,
+      "map": "grid_10x10",
+      "n_agents": 100,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.0,
+          "std": 4.47213595499958,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 6.333625,
+          "std": 0.9596913823423159,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 18.2,
+          "std": 4.187701291312831,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 132.65,
+          "std": 46.64341212579588,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.15,
+          "std": 3.4377930497095925,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 1355.5,
+          "std": 649.8738744030098,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.04805,
+          "std": 0.13598199377704,
+          "n": 20
+        },
+        "replans": {
+          "mean": 3.7,
+          "std": 11.220751452460515,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 10,
+      "tick": "10x10",
+      "method": "coordinated",
+      "reference": false,
+      "map": "grid_10x10",
+      "n_agents": 100,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.4,
+          "std": 2.6832815729997472,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 5.3346136363636365,
+          "std": 0.3858029220056519,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 11.8,
+          "std": 3.1556132109056243,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 2.1,
+          "std": 2.337339918526366,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 2501.35,
+          "std": 3496.946416443021,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.029750000000000006,
+          "std": 0.05061399328041084,
+          "n": 20
+        },
+        "replans": {
+          "mean": 2.55,
+          "std": 7.996545306699968,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 10,
+      "tick": "10x10",
+      "method": "belief",
+      "reference": false,
+      "map": "grid_10x10",
+      "n_agents": 100,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 98.7,
+          "std": 4.600915240757168,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 5.548125000000001,
+          "std": 0.5908039098283128,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 13.7,
+          "std": 4.7250730988497605,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 47.65,
+          "std": 46.405846954655914,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 5.95,
+          "std": 3.9400106866005222,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 1354.25,
+          "std": 538.5972887730537,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.046450000000000005,
+          "std": 0.09268081900008392,
+          "n": 20
+        },
+        "replans": {
+          "mean": 13.5,
+          "std": 14.088068860228017,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.6741250645312478,
+          "std": 0.19685918198064326,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9679963337551657,
+          "std": 0.06590612164503802,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.7773584723822253,
+          "std": 0.1564984138803187,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 10,
+      "tick": "10x10",
+      "method": "responder",
+      "reference": false,
+      "map": "grid_10x10",
+      "n_agents": 100,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.7,
+          "std": 1.3416407864998736,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 8.300999999999998,
+          "std": 12.127348345567421,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 28.0,
+          "std": 63.251378183445645,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 52.15,
+          "std": 57.45229142056637,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 6.5,
+          "std": 3.831998241951031,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 1350.55,
+          "std": 531.0191269228395,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.04865000000000001,
+          "std": 0.09549774039762739,
+          "n": 20
+        },
+        "replans": {
+          "mean": 14.1,
+          "std": 15.626899884494044,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.662564530353577,
+          "std": 0.2011201905074568,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9735454818223536,
+          "std": 0.06557948057061232,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.7709478481156322,
+          "std": 0.15830576816246816,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 14,
+      "tick": "14x14",
+      "method": "static",
+      "reference": false,
+      "map": "grid_14x14",
+      "n_agents": 196,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 98.92857142857142,
+          "std": 2.794012537744068,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 7.344854480766943,
+          "std": 0.2932464037187216,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 14.1,
+          "std": 1.3337718577107003,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 652.05,
+          "std": 1605.2659551744393,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 11.45,
+          "std": 6.565259444907518,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 4602.9,
+          "std": 317.2433732873499,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.017653061224489796,
+          "std": 0.03506483302655351,
+          "n": 20
+        },
+        "replans": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 14,
+      "tick": "14x14",
+      "method": "astar",
+      "reference": false,
+      "map": "grid_14x14",
+      "n_agents": 196,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.71938775510203,
+          "std": 0.607640220873857,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 7.435031717537183,
+          "std": 0.23258213079863804,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 16.65,
+          "std": 5.518151864528558,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 38.85,
+          "std": 17.613616144455133,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 11.75,
+          "std": 6.616367265310601,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 4729.3,
+          "std": 492.019907598955,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.028826530612244893,
+          "std": 0.06721080779953052,
+          "n": 20
+        },
+        "replans": {
+          "mean": 3.5,
+          "std": 9.259419101934158,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 14,
+      "tick": "14x14",
+      "method": "coordinated",
+      "reference": false,
+      "map": "grid_14x14",
+      "n_agents": 196,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.84693877551021,
+          "std": 0.6845106053570785,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 7.762508055853921,
+          "std": 0.517866421730879,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 20.15,
+          "std": 6.0111738060312145,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 2.3,
+          "std": 1.866604008973459,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 9635.8,
+          "std": 5171.746743504304,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.032678571428571425,
+          "std": 0.0548129812696874,
+          "n": 20
+        },
+        "replans": {
+          "mean": 7.05,
+          "std": 13.67854639861076,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 14,
+      "tick": "14x14",
+      "method": "belief",
+      "reference": false,
+      "map": "grid_14x14",
+      "n_agents": 196,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.9234693877551,
+          "std": 0.24967371680081155,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 7.57803628747296,
+          "std": 0.49618661511155476,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 16.95,
+          "std": 6.021671388891083,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 32.8,
+          "std": 23.54301773797332,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 11.45,
+          "std": 6.46020204996065,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 4991.6,
+          "std": 1359.8044518857928,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.037551020408163265,
+          "std": 0.0888730528235821,
+          "n": 20
+        },
+        "replans": {
+          "mean": 26.35,
+          "std": 24.59840602452461,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.6906622298451256,
+          "std": 0.1795257133425385,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9607370598358742,
+          "std": 0.06224298407090266,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.7895720031092852,
+          "std": 0.14047521779567715,
+          "n": 20
+        }
+      }
+    },
+    {
+      "x": 14,
+      "tick": "14x14",
+      "method": "responder",
+      "reference": false,
+      "map": "grid_14x14",
+      "n_agents": 196,
+      "n_seeds": 20,
+      "stats": {
+        "pct_evacuated": {
+          "mean": 99.9234693877551,
+          "std": 0.24967371680081155,
+          "n": 20
+        },
+        "mean_evacuation_time": {
+          "mean": 7.57803628747296,
+          "std": 0.49618661511155476,
+          "n": 20
+        },
+        "worst_evacuation_time": {
+          "mean": 16.95,
+          "std": 6.021671388891083,
+          "n": 20
+        },
+        "total_wait_steps": {
+          "mean": 32.8,
+          "std": 23.54301773797332,
+          "n": 20
+        },
+        "shelter_capacity_violations": {
+          "mean": 11.45,
+          "std": 6.46020204996065,
+          "n": 20
+        },
+        "total_nodes_expanded": {
+          "mean": 4991.6,
+          "std": 1359.8044518857928,
+          "n": 20
+        },
+        "mean_exposure": {
+          "mean": 0.037551020408163265,
+          "std": 0.0888730528235821,
+          "n": 20
+        },
+        "replans": {
+          "mean": 26.35,
+          "std": 24.59840602452461,
+          "n": 20
+        },
+        "belief_precision": {
+          "mean": 0.6901184896217636,
+          "std": 0.17925365785546898,
+          "n": 20
+        },
+        "belief_recall": {
+          "mean": 0.9606995222983368,
+          "std": 0.06223544237235423,
+          "n": 20
+        },
+        "belief_f1": {
+          "mean": 0.7892169143370922,
+          "std": 0.14027282156922996,
+          "n": 20
+        }
+      }
+    }
+  ]
+}

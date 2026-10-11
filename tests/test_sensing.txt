@@ -1,0 +1,126 @@
+FILE:   tests/test_sensing.py
+PHASE:  3 addendum (experiments: sensor noise)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Tests for the road sensors and the belief update (uncertainty/sensing.py) and
+for everything that was wired up with them: the helper score_blocked_beliefs
+(eval/belief_metrics.py), Simulation(sensing=...) and the rule that responders
+are not evacuees (sim/engine.py, agents/base.py, agents/responder.py; DD-038),
+and build_scenario(..., sensor_noise=...) with its two random streams
+(sim/scenario.py; DD-039).
+
+Run with:  venv/Scripts/python.exe -m pytest tests/test_sensing.py
+39 tests, about 2 seconds, deterministic (every Generator is seeded).
+
+================================================================================
+DEPENDS ON / USED BY
+================================================================================
+DEPENDS ON: uncertainty/sensing.py, uncertainty/bayes_net.py,
+            eval/belief_metrics.py, eval/harness.py, sim/engine.py,
+            sim/scenario.py, agents/base.py, agents/evacuee.py,
+            agents/responder.py, env/environment.py, env/graph.py,
+            env/hazard.py, search/world_view.py; the maps tiny, campus and
+            city_grid_tight; numpy, pytest.
+USED BY:    nothing (collected by pytest).
+
+================================================================================
+CLASSES AND FUNCTIONS
+================================================================================
+Helpers
+  line_environment(blocked=True) -> Environment
+      a - b - c - s (shelter), three roads of length 1; road b-c is blocked if
+      asked; the hazard never spreads or grows.
+  make_sensing(env, noise, seed=0) -> BeliefSensing
+      sensors and tracker on a fresh BeliefWorldView.
+  dataclass_fields(result) -> dict        RunResult.to_dict()
+
+noise_params
+  test_noise_params_define_sensor_noise          true positive = 1 - noise,
+                                                 false positive = noise; the
+                                                 other fields come from base
+  test_noise_params_reject_bad_noise             outside [0, 0.5], bool, str,
+                                                 None, nan
+  test_noise_params_reject_a_bad_base
+
+SensorNetwork
+  test_perfect_sensors_report_the_truth_in_sorted_road_order
+  test_sensor_error_rates_match_the_noise        4000 readings: 0.8 / 0.2
+  test_sense_makes_one_draw_and_never_touches_the_environment
+                                                 one rng.random(n_roads) draw;
+                                                 env.rng, hazards and the clock
+                                                 are unchanged
+  test_sensor_network_is_reproducible
+  test_sensor_network_validation
+
+BeliefTracker
+  test_noise_free_belief_equals_the_truth_at_once
+  test_noise_free_belief_follows_a_cleared_road
+  test_evidence_accumulates_over_timesteps       0.174, 0.457, 0.771, 0.931
+                                                 after 1..4 reports at noise
+                                                 0.2; a road without a report
+                                                 is unchanged; the belief comes
+                                                 back down
+  test_a_believed_blocked_neighbour_raises_the_prior
+  test_the_spread_term_does_not_compound         40 "not blocked" reports beside
+                                                 a blocked road: stays < 0.2
+  test_tracker_accepts_reports_in_either_direction_and_is_reproducible
+  test_tracker_validation                        also BeliefSensing's fields
+
+Belief metrics helper
+  test_score_blocked_beliefs_matches_evaluate_belief_accuracy
+
+The engine hook
+  test_the_engine_updates_the_belief_before_the_agents_decide
+  test_without_sensing_the_belief_agent_walks_up_to_the_blocked_road
+                                                 the behaviour before DD-039,
+                                                 still the default
+  test_sensor_reports_reach_the_agents_through_the_observation
+                                                 the responder's targets come
+                                                 from Observation.sensor_reports
+  test_simulation_rejects_a_bad_sensing_object
+
+Responders are not evacuees (DD-038)
+  test_responders_do_not_count_as_evacuees       n_agents, pct_evacuated,
+                                                 steps_run, wait steps
+  test_a_responder_passing_a_shelter_is_not_admitted
+  test_a_run_with_only_responders_still_lasts_until_max_steps
+  test_the_responder_row_of_the_harness_no_longer_loses_two_percent
+
+build_scenario(sensor_noise=...)
+  test_the_two_new_streams_are_children_5_and_6_and_leave_the_others_alone
+  test_sensor_noise_none_is_exactly_the_scenario_without_the_parameter
+                                                 belief, belief + responders,
+                                                 belief + coordinated; seeds 0, 3
+  test_sensor_noise_builds_the_sensing_of_the_shared_view
+  test_sensor_noise_validation                   needs belief_view; range
+  test_sensing_runs_are_reproducible_and_do_not_change_the_fire
+  test_sensing_lets_belief_agents_escape_a_road_that_becomes_blocked
+                                                 campus, 150 agents, seed 3:
+                                                 80 % without sensors, 100 %
+                                                 with noise 0.1
+  test_noise_free_sensing_tracks_the_fire_exactly
+
+================================================================================
+EXAMPLE USAGE
+================================================================================
+venv/Scripts/python.exe -m pytest tests/test_sensing.py -q
+venv/Scripts/python.exe -m pytest tests/test_sensing.py -k responder
+
+================================================================================
+LIMITATIONS / KNOWN ISSUES
+================================================================================
+- The statistical tests (error rates, posteriors by likelihood weighting) use
+  fixed seeds and tolerances of 0.03; a numpy release that changes default_rng
+  could move them.
+- The pinned campus result (80 % without sensors) depends on the campus map
+  and on the Phase 1 hazard stream.
+- No test of comms_radius / comms_loss together with sensing: the bus does not
+  carry evidence (see uncertainty/sensing.txt, LIMITATIONS).
+
+================================================================================
+CHANGELOG
+================================================================================
+2026-10-12  Aridhya  Initial version (Phase 3 addendum).

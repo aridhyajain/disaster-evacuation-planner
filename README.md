@@ -27,15 +27,15 @@ pip install -r requirements.txt
 | `search/` | World-view hook, cost function, BFS, UCS, A*, space-time A* (Phase 2) |
 | `agents/` | Agent base class, evacuee, coordinated evacuee and shelter agents (Phase 2), responder (Phase 3) |
 | `coordination/` | Reservation table, priority ordering (Phase 2) |
-| `uncertainty/` | Bayesian network, likelihood weighting |
+| `uncertainty/` | Bayesian network, likelihood weighting, road sensors and the belief update |
 | `comms/` | Local broadcast bus |
 | `sim/` | Simulation engine (timestep loop), scenario builder, command-line entry point |
-| `eval/` | Metrics, quick comparison of the Phase 1 methods, evaluation harness (Phase 2) |
+| `eval/` | Metrics, quick comparison of the Phase 1 methods, evaluation harness (Phase 2), belief accuracy and the experiments (Phase 3) |
 | `viz/` | Visualisation (frames, animation, GIF, PNG) |
 | `tests/` | pytest test suite |
 | `maps/` | Map JSON files |
 | `outputs/` | Generated plots and results (gitignored) |
-| `docs/` | Methodology and the design decisions log |
+| `docs/` | Methodology, the design decisions log and the published experiment results (`docs/results/`) |
 
 Every `.py` file has a `.txt` file of the same name next to it with its full reference documentation.
 The project rules are in [AGENTS.md](AGENTS.md), the handoff notes of each phase (what works, the frozen
@@ -48,7 +48,8 @@ open items in [docs/design_decisions.md](docs/design_decisions.md).
 |---|---|---|---|
 | 1 | Aridhya | Environment, cost function, BFS/UCS/A*, agents, simulation engine, metrics, visualisation | complete |
 | 2 | Ratul | Space-time A*, reservation table, priority ordering, shelter agent, replanning, static-route and independent-A* baselines, evaluation harness | complete (branch `phase-2`) |
-| 3 | Tarun | Bayesian network, likelihood weighting, responders, communication, belief-based world view, full experiments | not started |
+| 3 | Tarun | Bayesian network, likelihood weighting, responders, communication, belief-based world view | complete (branch `phase-3`) |
+| 3 addendum | Aridhya | Road sensors and belief update, full experiments (sweeps, plots, results) | complete (branch `phase-3-experiments`) |
 
 ## How to run
 
@@ -62,7 +63,7 @@ Windows, `venv/bin/python` on macOS / Linux. The examples below use `python`.
 python -m pytest
 ```
 
-Expect `950 passed` in about 30 seconds. The suite is deterministic and opens no window.
+Expect `1045 passed` in about 30 seconds. The suite is deterministic and opens no window.
 
 ### A single run
 
@@ -191,6 +192,58 @@ fit), while independent A\* overfills the shelters by 14.7 agents.
 
 From Python: `eval.harness.compare(...)` returns the rows, and `run_all(...)` returns the
 per-seed `RunResult`s of every method.
+
+### Experiments (Phase 3)
+
+```bash
+python -m eval.experiments --quick
+```
+
+A smoke run of about 5 seconds (3 seeds, two points per sweep, 20 agents) that writes to
+`outputs/experiments_quick/`.
+
+```bash
+python -m eval.experiments
+```
+
+The full experiments of the methodology: four sweeps, each over seeds 0 to 19, with the methods
+`static`, `astar` (independent A\*), `coordinated`, `belief` (independent A\* that plans on a
+belief fed by noisy road sensors) and `responder` (the same with two responders). It takes about
+6 minutes, prints its progress per sweep point and the expected total duration after the first
+point, and writes a JSON file, a CSV file and PNG line plots per sweep to `outputs/experiments/`.
+
+| Sweep | Values | Fixed |
+|---|---|---|
+| `agent_count` | 50, 100, 150, 200 agents | `city_grid_tight` (105 shelter places), fire |
+| `spread` | fire spread probability 0.05, 0.10, 0.15, 0.20 | `city_grid_tight`, 100 agents |
+| `map_size` | generated grids 6x6, 8x8, 10x10, 14x14 | one agent per node, shelter capacity about 105 % of the agents |
+| `noise` | sensor noise 0.0, 0.1, 0.2, 0.3, 0.4 | `city_grid_tight`, 100 agents; `astar` and `coordinated` as true-state reference lines |
+
+```bash
+python -m eval.experiments --publish
+```
+
+The same run, and it also copies the result files to `docs/results/` (tracked by git) and
+rewrites [docs/results/README.md](docs/results/README.md), which lists every file, the command
+that produced it and the headline numbers. The findings and the limitations of the experiments
+are in [HANDOFF.md](HANDOFF.md) (Phase 3, section 5).
+
+| Option | Meaning |
+|---|---|
+| `--sweeps a,b,...` | only these sweeps (default: all four) |
+| `--seeds N` | seeds 0 to N-1 (default 20; 3 with `--quick`) |
+| `--quick` | the smoke run |
+| `--out PATH` | output folder (default `outputs/experiments`) |
+| `--publish [DIR]` | also copy the results to `DIR` (default `docs/results`); not allowed with `--quick` |
+
+Sensor noise is the probability that a road sensor reports the wrong state. From Python it is one
+keyword of the scenario builder; without it a belief-based agent gets no sensor reports at all:
+
+```python
+from sim.scenario import build_scenario
+
+result = build_scenario("maps/city_grid_tight.json", 100, 7, belief_view=True, sensor_noise=0.2).run()
+```
 
 ### Sample maps
 

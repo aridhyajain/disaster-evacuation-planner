@@ -77,7 +77,10 @@ Observation(time: int, node: NodeId,
   time               the simulation clock of the current timestep, >= 0
   node               the node the agent is at
   observed_edges     edges directly observed by the agent in its perception radius
-  sensor_reports     sensor reports received for this timestep
+  sensor_reports     sensor reports received for this timestep. Filled by the
+                     engine only with Simulation(sensing=...): then EVERY agent
+                     gets the SensorReport of every road of this timestep
+                     (uncertainty/sensing.txt, DD-039); () otherwise.
   responder_reports  responder reports received for this timestep
   messages           broadcast messages received for this timestep
   Immutable; compared by value. Defaults preserve compatibility with Phase 1/2.
@@ -142,6 +145,15 @@ Attributes (plain, public):
   The four counters start at 0 / {} and are maintained by the agent itself.
   They live on the base class because eval/metrics.py reads them from EVERY
   agent; a subclass that plans must keep them up to date.
+
+Class attribute (Phase 3 addendum, DD-038):
+  counts_as_evacuee: ClassVar[bool] = True
+                          An agent class whose job is NOT to reach a shelter
+                          (agents/responder.py) sets it to False. The engine
+                          then never marks such an agent ARRIVED (also not
+                          when it walks over a shelter node), does not wait
+                          for it to end the run, and leaves it out of the
+                          metrics: the RunResult describes the evacuees only.
 
 Class attribute (Phase 2, DD-027):
   supports_shelter_admission: ClassVar[bool] = False
@@ -215,3 +227,7 @@ CHANGELOG
 2026-10-11  Tarun    Phase 3: Extended Observation with observed_edges,
                      sensor_reports, responder_reports, messages; added Action
                      subclasses Broadcast and ClearRoad.
+2026-10-12  Aridhya  Phase 3 addendum: class attribute counts_as_evacuee
+                     (ClassVar[bool], True), DD-038. Additive: every existing
+                     agent class keeps the default. Observation.sensor_reports
+                     documented as filled by Simulation(sensing=...), DD-039.

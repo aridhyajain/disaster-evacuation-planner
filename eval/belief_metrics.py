@@ -8,11 +8,11 @@ Full reference documentation: ``eval/belief_metrics.txt``.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
 
 from env.environment import Environment
-from env.graph import InvalidValueError
+from env.graph import EdgeKey, InvalidValueError, edge_key
 from search.world_view import BeliefWorldView
 
 
@@ -56,11 +56,34 @@ def evaluate_belief_accuracy(env: Environment, view: BeliefWorldView) -> BeliefA
     if not isinstance(view, BeliefWorldView):
         raise InvalidValueError(f"view must be a BeliefWorldView, got {view!r}")
 
-    graph = env.graph
+    blocked = {edge_key(u, v) for u, v in env.graph.edges() if env.is_blocked(u, v)}
+    return score_blocked_beliefs(env.graph.edges(), blocked, view)
+
+
+def score_blocked_beliefs(
+    edges: Iterable[EdgeKey], truly_blocked: Iterable[EdgeKey], view: BeliefWorldView
+) -> BeliefAccuracyReport:
+    """Compare a BeliefWorldView against a given set of truly blocked roads.
+
+    The same counts and scores as ``evaluate_belief_accuracy``, for a true state that is
+    handed in instead of read from an ``Environment`` (for example the state of an earlier
+    timestep).
+
+    Args:
+        edges: Every road to score.
+        truly_blocked: The roads that are blocked in truth (roads outside ``edges`` are ignored).
+        view: The BeliefWorldView whose beliefs are being evaluated.
+
+    Returns:
+        BeliefAccuracyReport with classification metrics.
+    """
+    if not isinstance(view, BeliefWorldView):
+        raise InvalidValueError(f"view must be a BeliefWorldView, got {view!r}")
+    blocked = {edge_key(u, v) for u, v in truly_blocked}
     tp = fp = tn = fn = 0
 
-    for u, v in graph.edges():
-        true_blocked = env.is_blocked(u, v)
+    for u, v in edges:
+        true_blocked = edge_key(u, v) in blocked
         believed_blocked = view.is_blocked(u, v)
 
         if believed_blocked and true_blocked:
