@@ -1,0 +1,618 @@
+<meta charset="utf-8">
+<title>Disaster Evacuation Planner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Plain page: system fonts (nothing is downloaded), a white background, one blue for controls.
+   The map colours are the same as in viz/animate.py. */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f3f3f1;
+  --ink: #1b1b1b;
+  --muted: #5d5d5a;
+  --line: #d6d6d2;
+  --accent: #1f4e9c;
+  --accent-ink: #ffffff;
+  --road: #b8b8b3;
+  --moving: #1f5fbf;
+  --waiting: #e07b00;
+  --stranded: #c0281c;
+  --shelter: #2e8b57;
+  --exit: #2a3f9e;
+  --haz-low: #f2a23a;
+  --haz-high: #d32f2f;
+  --blocked: #1b1b1b;
+  --warn: #b3261e;
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1c1b; --surface: #1c1c1b; --surface-2: #272726; --ink: #e8e8e5; --muted: #a2a29d;
+    --line: #3a3a38; --accent: #7fa8ee; --accent-ink: #11203a; --road: #4c4c49; --moving: #6aa0ff;
+    --waiting: #ffa03c; --stranded: #ff6b62; --shelter: #4cc084; --exit: #8aa0ff; --haz-low: #ffb04a;
+    --haz-high: #ff5a4f; --blocked: #e8e8e5; --warn: #ff8a80;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1c1b; --surface: #1c1c1b; --surface-2: #272726; --ink: #e8e8e5; --muted: #a2a29d;
+  --line: #3a3a38; --accent: #7fa8ee; --accent-ink: #11203a; --road: #4c4c49; --moving: #6aa0ff;
+  --waiting: #ffa03c; --stranded: #ff6b62; --shelter: #4cc084; --exit: #8aa0ff; --haz-low: #ffb04a;
+  --haz-high: #ff5a4f; --blocked: #e8e8e5; --warn: #ff8a80;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+.wrap {
+  max-width: 1040px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(26px, 5vw, 34px); }
+h2 { font-size: 24px; }
+h3 { font-size: 17px; }
+p { margin: 0; max-width: 70ch; }
+.lede { margin-top: 8px; color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+section { margin-top: 36px; }
+section > h2 { margin-bottom: 10px; }
+a { color: var(--accent); }
+
+/* controls */
+.stage { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.controls { display: grid; gap: 12px 20px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
+.field { min-width: 0; }
+.field > .label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; max-width: 100%; }
+.seg button { font: inherit; font-size: 14px; padding: 5px 12px; background: var(--surface-2); color: var(--ink); border: 0; border-right: 1px solid var(--line); cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+select { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 3px; padding: 5px 8px; width: 100%; min-width: 0; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.transport { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.play { font: inherit; font-size: 15px; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 3px; padding: 6px 18px; cursor: pointer; min-width: 84px; }
+.timeline { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.timeline input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.step { font-size: 13px; min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.panes { margin-top: 14px; display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+.pane { min-width: 0; border: 1px solid var(--line); background: var(--surface); }
+.pane-head { padding: 10px 12px 4px; display: grid; gap: 6px; }
+.pane-head .desc { font-size: 13px; color: var(--muted); min-height: 2.9em; }
+.live { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; padding: 0 12px 8px; font-variant-numeric: tabular-nums; }
+.live b { font-weight: 600; color: var(--ink); }
+.live span { color: var(--muted); }
+.live .bad { color: var(--warn); font-weight: 600; }
+canvas { display: block; width: 100%; background: var(--surface); border-top: 1px solid var(--line); }
+.key { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+.key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.key .sq { border-radius: 0; background: var(--shelter); }
+.key .dash { width: 18px; height: 0; border-top: 2px dashed var(--blocked); border-radius: 0; vertical-align: 3px; }
+.key .haz { width: 18px; height: 4px; border-radius: 0; background: linear-gradient(90deg, var(--haz-low), var(--haz-high)); vertical-align: 2px; }
+
+.result { margin-top: 14px; display: grid; gap: 14px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 600; font-size: 13px; background: var(--surface-2); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td .sd { color: var(--muted); font-size: 12px; }
+td.warn { color: var(--warn); font-weight: 600; }
+tr.sel td { background: var(--surface-2); }
+.notes { display: grid; gap: 8px; }
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; font-size: 14px; }
+.note b { display: block; font-weight: 600; font-size: 13px; color: var(--muted); }
+.caution { margin-top: 12px; font-size: 14px; color: var(--muted); }
+
+/* evidence */
+.avg-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.avg-sub { font-size: 14px; color: var(--muted); margin-top: 2px; }
+.callout { margin-top: 10px; font-size: 14px; border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; max-width: none; }
+.findings { margin-top: 20px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.finding h3 { margin-bottom: 4px; }
+.finding p { font-size: 14px; color: var(--muted); }
+.finding p b { color: var(--ink); font-weight: 600; }
+.figs { margin-top: 20px; display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+figure { margin: 0; min-width: 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
+
+.how { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.how h3 { margin-bottom: 4px; }
+.how p { font-size: 14px; color: var(--muted); }
+.cmd { display: grid; gap: 6px; margin-top: 10px; }
+.cmdrow { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+.cmdrow code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-family: var(--font-mono); font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); padding: 6px 10px; }
+.cmdrow button { font: inherit; font-size: 13px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); border-radius: 3px; cursor: pointer; }
+footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+footer p { max-width: 80ch; }
+
+@media (max-width: 820px) {
+  .panes, .result, .figs { grid-template-columns: 1fr; }
+  .pane-head .desc { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Multi-Agent Disaster Evacuation Planner</h1>
+    <p class="lede">A fire spreads through a city while 100 people head for three shelters. Pick two planning methods and watch the same fire play out under each. Every replay is a recorded run of our project's own simulator.</p>
+  </header>
+
+  <div class="stage" id="stage">
+    <div class="controls">
+      <div class="field">
+        <span class="label" id="lbl-agents">People to evacuate</span>
+        <div class="seg" role="group" aria-labelledby="lbl-agents" id="seg-agents"></div>
+      </div>
+      <div class="field">
+        <span class="label" id="lbl-seed">Fire (random seed)</span>
+        <div class="seg" role="group" aria-labelledby="lbl-seed" id="seg-seed"></div>
+      </div>
+      <div class="field">
+        <label class="label" for="sel-left">Left pane</label>
+        <select id="sel-left"></select>
+      </div>
+      <div class="field">
+        <label class="label" for="sel-right">Right pane</label>
+        <select id="sel-right"></select>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button class="play" id="play" type="button">Play</button>
+      <div class="timeline">
+        <input id="scrub" type="range" min="0" max="30" value="9" step="1" aria-label="Timeline">
+        <span class="step" id="stepLabel">step 9</span>
+      </div>
+      <div class="seg" role="group" aria-label="Playback speed" id="seg-speed"></div>
+    </div>
+
+    <div class="panes" id="panes"></div>
+
+    <div class="key" aria-label="Legend">
+      <span><i style="background:var(--moving)"></i>moving on a road</span>
+      <span><i style="background:var(--waiting)"></i>waiting (road full or blocked)</span>
+      <span><i style="background:var(--stranded)"></i>stranded (no route)</span>
+      <span><i class="sq"></i>shelter, people sheltered / capacity</span>
+      <span><i class="haz"></i>road on fire</span>
+      <span><i class="dash"></i>road blocked</span>
+    </div>
+
+    <div class="result">
+      <div class="tablewrap">
+        <table id="final">
+          <caption style="position:absolute;left:-9999px">Final result of each run</caption>
+        </table>
+      </div>
+      <div class="notes" id="notes"></div>
+    </div>
+    <p class="caution">Each pane is one recorded run, so it can favour either method. The averages over 20 runs are further down the page.</p>
+  </div>
+
+  <section id="avg">
+    <div class="avg-head">
+      <div>
+        <h2>What holds on average</h2>
+        <p class="avg-sub">20 runs per method; mean and (standard deviation).</p>
+      </div>
+      <div id="avgNote" style="font-size:14px;color:var(--muted)"></div>
+    </div>
+    <div class="tablewrap"><table id="avgTable"></table></div>
+    <p class="callout" id="avgCallout" hidden></p>
+
+    <div class="findings">
+      <div class="finding">
+        <h3>Coordination removes queues</h3>
+        <p>No shelter overfill at any scale, against <b>6.2, 44.3 and 88.3</b> agents over capacity for independent A* at 100, 150 and 200 agents. Waiting drops from <b>133 to 2</b> agent-steps at 100 agents.</p>
+      </div>
+      <div class="finding">
+        <h3>It is not faster everywhere</h3>
+        <p>Mean evacuation time is <b>5.3 against 6.3</b> steps on this 10×10 map, and slightly longer on 6×6, 8×8 and 14×14 grids. Where shelters have room, the share evacuated is a tie.</p>
+      </div>
+      <div class="finding">
+        <h3>Bad sensors barely matter here</h3>
+        <p>Belief accuracy falls from <b>1.00 to 0.04</b> as sensor noise rises to 0.4, yet 97.4 to 98.7% still evacuate, because most people are sheltered before many roads block.</p>
+      </div>
+    </div>
+
+    <div class="figs">
+      <figure>
+        <img src="../docs/results/agent_count_shelter_capacity_violations.png" alt="Line chart of agents beyond shelter capacity against number of evacuees. Coordinated stays at zero; the other methods rise to about 90 at 200 agents." loading="lazy">
+        <figcaption>Agents beyond shelter capacity, by number of evacuees. Shaded bands are one standard deviation over 20 seeds.</figcaption>
+      </figure>
+      <figure>
+        <img src="../docs/results/agent_count_total_wait_steps.png" alt="Line chart on a log axis of waiting agent-timesteps against number of evacuees. Coordinated stays near 1 to 2; independent A* climbs past 800 at 200 agents." loading="lazy">
+        <figcaption>Waiting per run, log axis. Coordinated stays near 1 to 2 agent-steps.</figcaption>
+      </figure>
+      <figure>
+        <img src="../docs/results/noise_belief_f1.png" alt="Line chart of belief accuracy (F1) against sensor noise, falling from 1.0 at no noise to near 0 at noise 0.4." loading="lazy">
+        <figcaption>How accurately agents believe which roads are blocked, as sensors get worse.</figcaption>
+      </figure>
+      <figure>
+        <img src="../docs/results/noise_pct_evacuated.png" alt="Line chart of the percentage of agents evacuated against sensor noise; all methods stay between 97 and 100 percent." loading="lazy">
+        <figcaption>Share of agents evacuated across the same noise levels. It stays almost flat.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <div class="how">
+      <div>
+        <h3>Search</h3>
+        <p>Each agent finds a path to a shelter with A*, which costs a road by its length, how crowded it is and how close the fire is. BFS and UCS are the baselines. A* reaches similar outcomes while expanding about a third of the nodes.</p>
+      </div>
+      <div>
+        <h3>Coordination</h3>
+        <p>In the coordinated method agents plan in space and time and reserve road and shelter slots, so two agents never claim the same place at the same moment and no shelter takes more than it holds.</p>
+      </div>
+      <div>
+        <h3>Uncertainty</h3>
+        <p>In the belief method agents do not see the true fire. A Bayesian model per road turns noisy sensor readings into a probability that the road is blocked, and agents plan from that belief.</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:22px">Run it yourself</h3>
+    <div class="cmd" id="cmd"></div>
+  </section>
+
+  <footer>
+    <p>Replays come from the project's simulator on the city_grid_tight map (100 intersections, 180 roads, three shelters of 35 places each, fire hazard). Nothing on this page is simulated in your browser. Averages are from the published results of the project's 20-seed experiments.</p>
+  </footer>
+</div>
+
+<script>
+function boot(DATA) {
+  "use strict";
+  var MAP = DATA.map, RUNS = DATA.runs;
+  var AGENTS = [50, 100, 150], SEEDS = [3, 7, 11];
+  var METHODS = {
+    astar: { name: "Independent A*", desc: "Each agent plans its own shortest path and replans when a road blocks." },
+    coordinated: { name: "Coordinated", desc: "Agents reserve road and shelter slots in time, so no shelter takes more than it holds." },
+    belief: { name: "Belief, sensor noise 0.1", desc: "Agents plan from noisy sensor readings, not from the true state of the fire." }
+  };
+  // Means and (standard deviations) over seeds 0..19, from the project's published results
+  // (docs/results/agent_count.csv, city_grid_tight, 105 shelter places).
+  var AVG = {
+    astar:       { 50: [99.8, 0.9, 5.4, 0.8, 17.6, 13.7, 0.0, 0.0],  100: [99.0, 4.5, 6.3, 1.0, 132.7, 46.6, 6.2, 3.4],  150: [98.1, 5.8, 7.7, 1.3, 421.9, 125.6, 44.3, 7.6] },
+    coordinated: { 50: [100.0, 0.0, 5.0, 0.3, 1.8, 2.0, 0.0, 0.0],  100: [99.4, 2.7, 5.3, 0.4, 2.1, 2.3, 0.0, 0.0],    150: [70.0, 0.0, 6.2, 0.6, 1.1, 1.6, 0.0, 0.0] },
+    belief:      { 50: [99.5, 1.6, 5.3, 0.5, 8.0, 9.9, 0.0, 0.0],   100: [98.7, 4.6, 5.5, 0.6, 47.6, 46.4, 6.0, 3.9],   150: [98.4, 5.8, 6.1, 1.2, 151.1, 149.9, 44.5, 7.9] }
+  };
+  var COMMANDS = [
+    "python -m sim.run --map city_grid_tight --agents 100 --seed 7 --animate",
+    "python -m sim.run --map city_grid_tight --agents 100 --seed 7 --coordinated --animate",
+    "python -m eval.harness --map city_grid_tight --agents 100 --seeds 20 --methods astar,coordinated"
+  ];
+
+  var state = { agents: 100, seed: 7, left: "astar", right: "coordinated", t: 9, playing: false, speed: 1 };
+  var timer = null;
+
+  var totalCap = 0, maxCap = 1, i;
+  for (i = 0; i < MAP.nodes.length; i++) totalCap += MAP.nodes[i][4];
+  for (i = 0; i < MAP.edges.length; i++) if (MAP.edges[i][2] > maxCap) maxCap = MAP.edges[i][2];
+
+  function $(id) { return document.getElementById(id); }
+  function runOf(method) { return RUNS[method + "|" + state.agents + "|" + state.seed]; }
+  function maxT() {
+    var a = runOf(state.left).frames.length, b = runOf(state.right).frames.length;
+    return Math.max(a, b) - 1;
+  }
+  function fmt(v, d) { return Number(v).toFixed(d); }
+
+  // ---------- controls ----------
+  function segment(container, values, label, current, onPick) {
+    container.innerHTML = "";
+    values.forEach(function (v) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label(v);
+      b.setAttribute("aria-pressed", String(v === current));
+      b.addEventListener("click", function () { onPick(v); });
+      container.appendChild(b);
+    });
+  }
+  function fillSelect(sel, current) {
+    sel.innerHTML = "";
+    Object.keys(METHODS).forEach(function (k) {
+      var o = document.createElement("option");
+      o.value = k; o.textContent = METHODS[k].name;
+      if (k === current) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+
+  // ---------- panes ----------
+  var panes = {};
+  function buildPane(side) {
+    var root = document.createElement("div");
+    root.className = "pane";
+    root.innerHTML =
+      '<div class="pane-head"><h3 data-role="title"></h3><p class="desc" data-role="desc"></p></div>' +
+      '<div class="live" data-role="live"></div>' +
+      '<canvas data-role="canvas" role="img"></canvas>';
+    $("panes").appendChild(root);
+    panes[side] = {
+      root: root,
+      title: root.querySelector('[data-role="title"]'),
+      desc: root.querySelector('[data-role="desc"]'),
+      live: root.querySelector('[data-role="live"]'),
+      canvas: root.querySelector('[data-role="canvas"]')
+    };
+  }
+
+  // ---------- drawing ----------
+  var css = null;
+  function readTheme() {
+    var cs = getComputedStyle(document.documentElement);
+    function g(n) { return cs.getPropertyValue(n).trim(); }
+    css = {
+      surface: g("--surface"), road: g("--road"), moving: g("--moving"), waiting: g("--waiting"),
+      stranded: g("--stranded"), shelter: g("--shelter"), exit: g("--exit"), hazLow: g("--haz-low"),
+      hazHigh: g("--haz-high"), blocked: g("--blocked"), ink: g("--ink"), warn: g("--warn"),
+      mono: g("--font-mono")
+    };
+  }
+  function rgb(hex) {
+    var h = hex.replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function mix(a, b, f) {
+    var x = rgb(a), y = rgb(b);
+    return "rgb(" + Math.round(x[0] + (y[0] - x[0]) * f) + "," + Math.round(x[1] + (y[1] - x[1]) * f) + "," + Math.round(x[2] + (y[2] - x[2]) * f) + ")";
+  }
+  var GOLDEN = 2.399963;
+
+  function drawPane(side) {
+    var p = panes[side];
+    var run = runOf(state[side]);
+    var idx = Math.min(state.t, run.frames.length - 1);
+    var f = run.frames[idx];
+    var canvas = p.canvas;
+    var w = canvas.clientWidth || 400;
+    var h = Math.round(w);
+    var dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.height = h + "px";
+    }
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var pad = Math.max(26, w * 0.07);
+    var span = 9;
+    var scale = (Math.min(w, h) - pad * 2) / span;
+    function X(x) { return pad + x * scale; }
+    function Y(y) { return h - pad - y * scale; }
+    var nodes = MAP.nodes;
+
+    // roads
+    var haz = {}, blocked = {}, k;
+    for (k = 0; k < f.h.length; k++) haz[f.h[k][0]] = f.h[k][1];
+    for (k = 0; k < f.b.length; k++) blocked[f.b[k]] = true;
+    ctx.lineCap = "round";
+    var e, a, b, cap;
+    for (e = 0; e < MAP.edges.length; e++) {
+      a = nodes[MAP.edges[e][0]]; b = nodes[MAP.edges[e][1]]; cap = MAP.edges[e][2];
+      ctx.beginPath(); ctx.moveTo(X(a[1]), Y(a[2])); ctx.lineTo(X(b[1]), Y(b[2]));
+      ctx.lineWidth = 1 + 2.6 * cap / maxCap;
+      ctx.strokeStyle = (haz[e] !== undefined && !blocked[e]) ? mix(css.hazLow, css.hazHigh, Math.min(1, haz[e])) : css.road;
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = css.blocked; ctx.lineWidth = 2;
+    for (e = 0; e < MAP.edges.length; e++) {
+      if (!blocked[e]) continue;
+      a = nodes[MAP.edges[e][0]]; b = nodes[MAP.edges[e][1]];
+      ctx.beginPath(); ctx.moveTo(X(a[1]), Y(a[2])); ctx.lineTo(X(b[1]), Y(b[2])); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // exits and shelters
+    var n, s, sx, sy, cx = w / 2, cy = h / 2;
+    for (n = 0; n < nodes.length; n++) {
+      if (nodes[n][3] === "exit") {
+        sx = X(nodes[n][1]); sy = Y(nodes[n][2]);
+        ctx.fillStyle = css.exit;
+        ctx.beginPath(); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx + 4.5, sy + 3.5); ctx.lineTo(sx - 4.5, sy + 3.5); ctx.closePath(); ctx.fill();
+      }
+    }
+    for (s = 0; s < MAP.shelters.length; s++) {
+      n = MAP.shelters[s]; sx = X(nodes[n][1]); sy = Y(nodes[n][2]);
+      var load = f.l[s], capS = nodes[n][4], over = load > capS;
+      ctx.fillStyle = css.shelter;
+      ctx.fillRect(sx - 8, sy - 8, 16, 16);
+      var dx = cx - sx, dy = cy - sy, dl = Math.sqrt(dx * dx + dy * dy) || 1;
+      var lx = sx + dx / dl * 30, ly = sy + dy / dl * 22;
+      ctx.font = (over ? "600 " : "500 ") + Math.max(11, Math.min(14, w / 30)) + "px " + css.mono;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = over ? css.warn : css.ink;
+      ctx.fillText(load + "/" + capS, lx, ly);
+    }
+
+    // agents, fanned out when several share a spot
+    var groups = {}, counts = { 0: 0, 1: 0, 2: 0 }, j, ax, ay, st, key, g;
+    ctx.lineWidth = 1;
+    for (j = 0; j < f.a.length; j += 3) {
+      ax = f.a[j]; ay = f.a[j + 1]; st = f.a[j + 2];
+      counts[st]++;
+      key = ax + "," + ay;
+      g = groups[key] || 0; groups[key] = g + 1;
+      var r = g === 0 ? 0 : 3.1 * Math.sqrt(g), th = g * GOLDEN;
+      var px = X(ax) + r * Math.cos(th), py = Y(ay) + r * Math.sin(th);
+      ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fillStyle = st === 0 ? css.moving : (st === 1 ? css.waiting : css.stranded);
+      ctx.fill();
+      ctx.strokeStyle = css.surface; ctx.stroke();
+    }
+
+    var N = run.m.n;
+    var done = counts[0] + counts[1] === 0 && idx > 0;
+    p.live.innerHTML =
+      "<span>sheltered <b>" + f.n + "/" + N + "</b></span>" +
+      "<span>on a road <b>" + counts[0] + "</b></span>" +
+      "<span>waiting <b>" + counts[1] + "</b></span>" +
+      "<span class=\"" + (counts[2] ? "bad" : "") + "\">stranded <b>" + counts[2] + "</b></span>" +
+      "<span>roads blocked <b>" + f.b.length + "</b></span>" +
+      (done ? "<span>finished</span>" : "");
+    p.canvas.setAttribute("aria-label", METHODS[state[side]].name + " at step " + idx + ": " + f.n + " of " + N + " sheltered, " + counts[1] + " waiting, " + counts[2] + " stranded.");
+  }
+
+  // ---------- results ----------
+  function renderFinal() {
+    var L = runOf(state.left).m, R = runOf(state.right).m;
+    var rows = [
+      ["Sheltered", function (m) { return m.arrived + " of " + m.n + " (" + fmt(m.pct, 1) + "%)"; }, function (m) { return m.stranded > 0; }],
+      ["Mean time to shelter", function (m) { return fmt(m.mean, 1) + " steps"; }, null],
+      ["Slowest person", function (m) { return m.worst + " steps"; }, null],
+      ["Waiting, all agents", function (m) { return m.wait + " agent-steps"; }, null],
+      ["Beyond shelter capacity", function (m) { return m.viol + " agents"; }, function (m) { return m.viol > 0; }]
+    ];
+    var html = "<thead><tr><th>Final result</th><th class=\"num\">" + METHODS[state.left].name + "</th><th class=\"num\">" + METHODS[state.right].name + "</th></tr></thead><tbody>";
+    rows.forEach(function (r) {
+      html += "<tr><td>" + r[0] + "</td>" +
+        "<td class=\"num" + (r[2] && r[2](L) ? " warn" : "") + "\">" + r[1](L) + "</td>" +
+        "<td class=\"num" + (r[2] && r[2](R) ? " warn" : "") + "\">" + r[1](R) + "</td></tr>";
+    });
+    $("final").innerHTML = html + "</tbody>";
+
+    var notes = "";
+    [["left", L], ["right", R]].forEach(function (pair) {
+      var side = pair[0], m = pair[1], msgs = [];
+      if (m.stranded > 0) {
+        if (state[side] === "coordinated" && m.n > totalCap) {
+          msgs.push("The shelters hold " + totalCap + " people in total, so " + m.stranded + " agents are left unsheltered by the capacity limit.");
+        } else {
+          msgs.push(m.stranded + " agents ended with no route to a shelter.");
+        }
+      }
+      if (m.viol > 0) msgs.push("Shelters took " + m.viol + " agents beyond their capacity.");
+      if (!msgs.length) msgs.push("Everyone reached a shelter and none went over capacity.");
+      notes += "<div class=\"note\"><b>" + METHODS[state[side]].name + "</b>" + msgs.join(" ") + "</div>";
+    });
+    $("notes").innerHTML = notes;
+  }
+
+  function renderAvg() {
+    var n = state.agents;
+    var html = "<thead><tr><th>Method (" + n + " agents)</th><th class=\"num\">Sheltered</th><th class=\"num\">Mean time</th><th class=\"num\">Waiting</th><th class=\"num\">Beyond capacity</th></tr></thead><tbody>";
+    Object.keys(METHODS).forEach(function (k) {
+      var v = AVG[k][n];
+      var sel = (k === state.left || k === state.right) ? " class=\"sel\"" : "";
+      html += "<tr" + sel + "><td>" + METHODS[k].name + "</td>" +
+        "<td class=\"num\">" + fmt(v[0], 1) + "% <span class=\"sd\">(" + fmt(v[1], 1) + ")</span></td>" +
+        "<td class=\"num\">" + fmt(v[2], 1) + " <span class=\"sd\">(" + fmt(v[3], 1) + ")</span></td>" +
+        "<td class=\"num\">" + fmt(v[4], 1) + " <span class=\"sd\">(" + fmt(v[5], 1) + ")</span></td>" +
+        "<td class=\"num" + (v[6] > 0 ? " warn" : "") + "\">" + fmt(v[6], 1) + " <span class=\"sd\">(" + fmt(v[7], 1) + ")</span></td></tr>";
+    });
+    $("avgTable").innerHTML = html + "</tbody>";
+    $("avgNote").textContent = "Follows the number of people chosen above.";
+    var c = $("avgCallout");
+    if (n === 150) {
+      c.hidden = false;
+      c.textContent = "With 150 people and " + totalCap + " shelter places, the coordinated method shelters exactly " + totalCap + " (70.0%). The other methods show a higher share only because their shelters accept everyone, about 44 agents beyond capacity. The methods cannot be ranked on the share evacuated here.";
+    } else if (n === 100) {
+      c.hidden = false;
+      c.textContent = "The share evacuated is a tie at 100 people (99.0% against 99.4% is within seed noise). The difference is in waiting and in shelter overfill.";
+    } else {
+      c.hidden = true;
+    }
+  }
+
+  // ---------- state to screen ----------
+  function syncControls() {
+    segment($("seg-agents"), AGENTS, function (v) { return String(v); }, state.agents, function (v) { state.agents = v; clampT(); update(true); });
+    segment($("seg-seed"), SEEDS, function (v) { return "Seed " + v; }, state.seed, function (v) { state.seed = v; clampT(); update(true); });
+    segment($("seg-speed"), [1, 2, 4], function (v) { return v + "×"; }, state.speed, function (v) { state.speed = v; if (state.playing) { stop(); start(); } syncControls(); });
+    $("sel-left").value = state.left;
+    $("sel-right").value = state.right;
+  }
+  function clampT() { var m = maxT(); if (state.t > m) state.t = m; }
+  function update(controlsChanged) {
+    var m = maxT();
+    var s = $("scrub"); s.max = m; s.value = state.t;
+    $("stepLabel").textContent = "step " + state.t + " / " + m;
+    ["left", "right"].forEach(function (side) {
+      var meth = METHODS[state[side]];
+      panes[side].title.textContent = meth.name;
+      panes[side].desc.textContent = meth.desc;
+      drawPane(side);
+    });
+    $("play").textContent = state.playing ? "Pause" : (state.t >= m ? "Replay" : "Play");
+    if (controlsChanged) { syncControls(); }
+    renderFinal(); renderAvg();
+  }
+
+  // ---------- playback ----------
+  function tick() {
+    var m = maxT();
+    if (state.t >= m) { stop(); update(false); return; }
+    state.t++; update(false);
+    if (state.t >= m) { stop(); update(false); }
+  }
+  function start() {
+    if (state.t >= maxT()) state.t = 0;
+    state.playing = true;
+    timer = setInterval(tick, 640 / state.speed);
+  }
+  function stop() { state.playing = false; if (timer) { clearInterval(timer); timer = null; } }
+
+  // ---------- init ----------
+  buildPane("left"); buildPane("right");
+  fillSelect($("sel-left"), state.left); fillSelect($("sel-right"), state.right);
+  $("sel-left").addEventListener("change", function (e) { state.left = e.target.value; clampT(); update(true); });
+  $("sel-right").addEventListener("change", function (e) { state.right = e.target.value; clampT(); update(true); });
+  $("play").addEventListener("click", function () { if (state.playing) { stop(); } else { start(); } update(false); });
+  $("scrub").addEventListener("input", function (e) { state.t = parseInt(e.target.value, 10); update(false); });
+
+  var cmd = $("cmd");
+  COMMANDS.forEach(function (c) {
+    var row = document.createElement("div"); row.className = "cmdrow";
+    var code = document.createElement("code"); code.textContent = c;
+    var btn = document.createElement("button"); btn.type = "button"; btn.textContent = "Copy";
+    btn.addEventListener("click", function () {
+      var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1400); };
+      var fallback = function () {
+        var r = document.createRange(); r.selectNodeContents(code);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        btn.textContent = "Press Ctrl+C"; setTimeout(function () { btn.textContent = "Copy"; }, 1800);
+      };
+      try { navigator.clipboard.writeText(c).then(done, fallback); } catch (err) { fallback(); }
+    });
+    row.appendChild(code); row.appendChild(btn); cmd.appendChild(row);
+  });
+
+  readTheme();
+  syncControls();
+  update(false);
+
+  function redraw() { readTheme(); update(false); }
+  window.addEventListener("resize", function () { update(false); });
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw); } catch (err) { /* older browsers */ }
+  new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { redraw(); });
+}
+
+// The recorded runs are loaded from runs.json next to this page. fetch() needs the page to be
+// served over http, so a double-clicked file:// page shows how to start the local server instead.
+fetch("runs.json")
+  .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(boot)
+  .catch(function (err) {
+    var box = document.createElement("div");
+    box.style.cssText = "margin:24px auto;max-width:640px;padding:16px;border:2px solid #b3261e;background:var(--surface);color:var(--ink);font:15px/1.5 system-ui,sans-serif";
+    box.textContent = "Could not load runs.json (" + err.message + "). Start the local server from the project folder with: python -m web.serve";
+    document.body.insertBefore(box, document.body.firstChild);
+  });
+</script>

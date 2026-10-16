@@ -1,0 +1,31 @@
+FILE / PHASE / AUTHOR
+tests/test_web.py / after Phase 3 (replay website) / Aridhya
+
+PURPOSE
+Tests for the replay website in web/: the recorded runs in web/runs.json, the exporter
+web/export_runs.py and the local server web/serve.py.
+
+DEPENDS ON
+web/export_runs.py
+web/serve.py
+web/runs.json
+docs/results/noise_belief_f1.png (served in the server test)
+pytest
+
+USED BY
+pytest test runner
+
+TEST CASES
+- test_runs_json_has_every_combination: runs.json holds exactly the 27 runs of
+  METHODS x AGENT_COUNTS x SEEDS.
+- test_recorded_run_is_consistent (27 cases, one per run): frame 0 is t = 0 with nobody
+  arrived; agent lists come in x, y, status triples; road indices are in range; the
+  per-shelter arrivals add up to the arrived count; the last frame agrees with the run's
+  own metrics.
+- test_export_reproduces_the_committed_run: exporting coordinated, 50 agents, seed 3 again
+  gives exactly the stored run (the simulator is seeded).
+- test_local_server_serves_page_data_and_plots: make_server(port=0) answers 200 for
+  web/index.html, web/runs.json and a result plot.
+
+CHANGELOG
+2026-10-17, Aridhya, initial test suite for the replay website (DD-042).

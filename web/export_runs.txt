@@ -1,0 +1,61 @@
+FILE:   web/export_runs.py
+PHASE:  after Phase 3 (presentation, replay website)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Runs the simulator on city_grid_tight for every combination of method, agent count
+and seed listed below, records each run as frames, and writes web/runs.json. The
+website (web/index.html) replays these frames; it never simulates anything itself.
+Every run is made with build_scenario and Simulation.run(record_trace=True), so the
+numbers on the page are the project's own. The simulator is seeded, so exporting again
+gives a byte-identical runs.json (tests/test_web.py checks one run of it).
+
+USAGE (from the project folder)
+  python -m web.export_runs [--out PATH]      default PATH = web/runs.json (about 0.4 MB)
+
+DEPENDS ON: agents/base.py (AgentStatus), env/graph.py (RoadGraph, load_map),
+            sim/scenario.py (build_scenario), sim/engine.py (through the trace).
+USED BY:    web/index.html (reads runs.json), tests/test_web.py.
+
+================================================================================
+WHAT IS RECORDED
+================================================================================
+Constants:  MAP_PATH maps/city_grid_tight.json   AGENT_COUNTS (50, 100, 150)
+            SEEDS (3, 7, 11)   TAIL_FRAMES 3
+            METHODS  astar {}  |  coordinated {coordinated: True}
+                     belief {belief_view: True, sensor_noise: 0.1}
+runs.json:  {"map": map_to_dict(graph), "runs": {"<method>|<agents>|<seed>": run}}
+run:        {"frames": [frame, ...], "m": metrics}
+frame:      t   timestep (frame 0 is the start state, t = 0)
+            a   flat list x, y, status for every agent not yet arrived;
+                status 0 on a road, 1 waiting, 2 stranded
+            h   [[road index, hazard level], ...] for roads with level > 0
+            b   indices of blocked roads
+            n   agents arrived so far          l   arrivals per shelter
+metrics:    n, arrived, stranded, pct, mean, worst, wait, viol, loads, steps
+            (from RunResult.to_dict(): pct_evacuated, mean_evacuation_time,
+            worst_evacuation_time, total_wait_steps, shelter_capacity_violations,
+            shelter_loads, steps_run)
+Frames after the last step in which anyone moves or waits are cut, keeping
+TAIL_FRAMES of them.
+
+FUNCTIONS
+  map_to_dict(graph) -> dict         nodes [id, x, y, type, places], roads [u, v, capacity],
+                                     shelters (node indices)
+  frame_of(graph, snapshot) -> dict  one StepSnapshot as a frame
+  record_run(map_path, n_agents, seed, **method_kwargs) -> dict
+  export_all(map_path=MAP_PATH) -> dict
+  main(argv=None)
+
+LIMITATIONS / KNOWN ISSUES
+- Only one map, three agent counts, three seeds and three methods are recorded; other
+  settings need the constants above to be changed and runs.json to be exported again.
+- Positions are rounded to 2 decimals and hazard levels to 2 decimals to keep the file small.
+- The 20-seed averages on the page are NOT in runs.json; they are copied by hand from
+  docs/results/agent_count.csv into the AVG table of web/index.html. Re-copy them if the
+  experiments are run again.
+
+CHANGELOG
+2026-10-17  Aridhya  Initial version.
