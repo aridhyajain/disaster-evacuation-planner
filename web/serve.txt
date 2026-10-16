@@ -1,0 +1,34 @@
+FILE:   web/serve.py
+PHASE:  after Phase 3 (presentation, replay website)
+AUTHOR: Aridhya
+
+================================================================================
+PURPOSE
+================================================================================
+Serves the replay website on localhost with the standard-library http.server. The
+project folder is the web root, so web/index.html can show the result plots in
+docs/results/ without copies. No third-party packages.
+
+USAGE (from the project folder)
+  python -m web.serve                       serve on port 8000 and open the browser
+  python -m web.serve --port 9000 --no-browser
+Then open http://localhost:8000/web/index.html. Stop with Ctrl+C.
+
+FUNCTIONS
+  make_server(port=8000, host="127.0.0.1") -> ThreadingHTTPServer
+      Static file server rooted at the project folder; port 0 picks a free port.
+      Bound to 127.0.0.1 only, so other computers cannot reach it.
+  main(argv=None)
+
+DEPENDS ON: stdlib only (argparse, functools, http.server, threading, webbrowser).
+USED BY:    tests/test_web.py.
+
+LIMITATIONS / KNOWN ISSUES
+- The page must be opened through this server. Opening web/index.html as a file shows a
+  message instead, because the browser blocks fetch() of runs.json from file://.
+- The project folder is served as it is, so everything in it (not only web/) is readable
+  from this computer while the server runs.
+- The page loads its fonts from Google Fonts when online; offline it falls back to system fonts.
+
+CHANGELOG
+2026-10-17  Aridhya  Initial version.

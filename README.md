@@ -32,6 +32,7 @@ pip install -r requirements.txt
 | `sim/` | Simulation engine (timestep loop), scenario builder, command-line entry point |
 | `eval/` | Metrics, quick comparison of the Phase 1 methods, evaluation harness (Phase 2), belief accuracy and the experiments (Phase 3) |
 | `viz/` | Visualisation (frames, animation, GIF, PNG) |
+| `web/` | Replay website: recorded runs shown in the browser, with a local server and the exporter |
 | `tests/` | pytest test suite |
 | `maps/` | Map JSON files |
 | `outputs/` | Generated plots and results (gitignored) |
@@ -244,6 +245,25 @@ from sim.scenario import build_scenario
 
 result = build_scenario("maps/city_grid_tight.json", 100, 7, belief_view=True, sensor_noise=0.2).run()
 ```
+
+### Replay website
+
+A one-page website that replays recorded runs of the simulator side by side: choose 50, 100 or 150
+agents, one of three fires (seeds 3, 7 and 11) and a method for each pane (independent A*,
+coordinated, or belief with sensor noise 0.1), then press Play or drag the timeline. Under the
+replay are the 20-seed averages and the result plots of `docs/results/`. It needs no extra packages.
+
+```
+python -m web.serve                 # opens http://localhost:8000/web/index.html
+python -m web.serve --port 9000 --no-browser
+python -m web.export_runs           # record the runs again (only if the simulator changes)
+```
+
+Open the page through the server; double-clicking `web/index.html` shows a message instead, because
+a browser does not let a file page read `web/runs.json`. The page replays frames recorded with the
+project's own simulator and does not simulate anything in the browser. The 20-seed averages are
+copied from `docs/results/agent_count.csv` into the page by hand. See `web/export_runs.txt`,
+`web/serve.txt` and DD-042.
 
 ### Sample maps
 

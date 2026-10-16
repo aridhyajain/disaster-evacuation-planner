@@ -1055,6 +1055,33 @@ each API are in the per-file `.txt` docs.
 - **See:** `eval/experiments.txt` (THE METRICS), `eval/belief_metrics.txt`;
   `tests/test_experiments.py`.
 
+### DD-042 — The replay website replays recorded runs; it does not simulate in the browser
+
+- **Date / author:** 2026-10-17, Aridhya (after Phase 3, for the presentation)
+- **Decision:** The demo website is a static page, `web/index.html`, served from the project
+  folder by `python -m web.serve` (standard library only). It shows runs recorded with the
+  project's own `build_scenario` and `Simulation.run(record_trace=True)` by
+  `web/export_runs.py` and stored in `web/runs.json`: `city_grid_tight`, 50 / 100 / 150
+  agents, seeds 3 / 7 / 11, and the methods independent A*, coordinated and belief (sensor noise
+  0.1). The browser only draws frames. The 20-seed averages on the page are copied by hand from
+  `docs/results/agent_count.csv`, and the plots are the PNG files of `docs/results/`.
+- **Why:**
+  - A JavaScript copy of the planners would be a second implementation that could disagree with
+    the Python one; replaying real traces cannot. Seed 7 with 100 agents shows the same
+    numbers as `python -m sim.run` (independent A*: mean 9.1, worst 32, 129 wait steps, 5 over
+    capacity; coordinated: mean 5.6, worst 13, 3 wait steps, 0 over).
+  - A simulator is seeded, so exporting again gives a byte-identical `runs.json`
+    (`tests/test_web.py` checks this for one run), and the page works offline.
+  - The server is rooted at the project folder so that the page reads the plots in
+    `docs/results/` and no copy can go stale. It is bound to 127.0.0.1.
+  - A run is one example. The page says so, shows the averages next to it, and keeps seed 11,
+    in which the coordinated method shelters 88 of 100 because the fire closes roads on agents
+    still travelling, rather than hiding it.
+- **Affects:** Nothing in the simulator or the experiments; `web/` only reads them. If the
+  simulator changes, run `python -m web.export_runs` again and run `pytest`; if the experiments
+  are run again, copy the new averages into the `AVG` table of `web/index.html`.
+- **See:** `web/export_runs.txt`, `web/serve.txt`, `web/README.txt`, `tests/test_web.py`.
+
 ## Open items
 
 Status of each item is given in its entry: OI-001, OI-002 and OI-003 are resolved; OI-004,
