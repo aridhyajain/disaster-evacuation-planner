@@ -1,6 +1,6 @@
 # Multi-Agent Disaster Evacuation Planner
 
-A simulation-based AI system (BCSE306L, Artificial Intelligence) in which multiple autonomous evacuee agents plan and continually revise routes to shelters across a disaster-affected road network. Hazards spread probabilistically, road blockages are reported through noisy channels, and agents act on partial information. The system combines cost-aware route search (A*), coordinated space-time planning with a shared reservation table, and Bayesian reasoning under uncertainty, and is evaluated against four baselines (static routes, BFS, UCS, independent A*). The full design is in [docs/methodology.pdf](docs/methodology.pdf).
+A simulation-based AI system in which multiple autonomous evacuee agents plan and continually revise routes to shelters across a disaster-affected road network. Hazards spread probabilistically, road blockages are reported through noisy channels, and agents act on partial information. The system combines cost-aware route search (A*), coordinated space-time planning with a shared reservation table, and Bayesian reasoning under uncertainty, and is evaluated against four baselines (static routes, BFS, UCS, independent A*). The full design is in [docs/methodology.pdf](docs/methodology.pdf).
 
 ## Setup
 
